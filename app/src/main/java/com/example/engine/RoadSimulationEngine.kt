@@ -22,8 +22,20 @@ enum class GearMode(val label: String) {
 }
 
 enum class PropKind {
-    TREE, LAMP, KM_STONE, KARAN_WALL, KARAN_BOARD, BUS_STOP
+    TREE, LAMP, KM_STONE, KARAN_WALL, KARAN_BOARD, BUS_STOP,
+    DHABA, PETROL_PUMP, TOLL_PLAZA, PYLON, SPEED_SIGN
 }
+
+enum class TurnSignal {
+    NONE, LEFT, RIGHT, HAZARD
+}
+
+data class ExhaustPuff(
+    var xOffset: Float, // relative normalized offset from exhaust pipe
+    var rise: Float,    // 0..1 vertical/backwards rise
+    var age: Float,     // 0..1 lifetime
+    var size: Float
+)
 
 data class RoadProp(
     val zMeters: Float,
@@ -85,7 +97,12 @@ data class HudSnapshot(
     val bumpFlash: Float = 0f,
     val toastText: String = "",
     val routeCompleted: Boolean = false,
-    val nearestPlayerAhead: String? = null
+    val nearestPlayerAhead: String? = null,
+    val turnSignal: TurnSignal = TurnSignal.NONE,
+    val leftIndicatorOn: Boolean = false,
+    val rightIndicatorOn: Boolean = false,
+    val highBeam: Boolean = false,
+    val wheelSpinPhase: Float = 0f
 )
 
 class RoadSimulationEngine(
@@ -106,6 +123,11 @@ class RoadSimulationEngine(
     var wipersActive: Boolean = weatherMode == WeatherMode.RAIN || weatherMode == WeatherMode.SNOW
     var wipersPhase: Float = 0f
     var lightsMasterOn: Boolean = true
+    var highBeamOn: Boolean = false
+    var turnSignal: TurnSignal = TurnSignal.NONE
+    var wheelSpinPhase: Float = 0f
+    var exhaustSpawnAccum: Float = 0f
+    var brakeHissCooldown: Float = 0f
     var honkTimer: Float = 0f
     var bumpFlash: Float = 0f
     var shakeOffset: Float = 0f
@@ -135,6 +157,7 @@ class RoadSimulationEngine(
     val traffic: MutableList<TrafficVehicle> = mutableListOf()
     val stops: MutableList<StopState> = mutableListOf()
     val weatherParticles: MutableList<WeatherParticle> = mutableListOf()
+    val exhaustPuffs: MutableList<ExhaustPuff> = mutableListOf()
 
     // Remote multiplayer drivers synced from Firestore
     var remotePlayers: List<ConvoyPosition> = emptyList()
@@ -143,6 +166,7 @@ class RoadSimulationEngine(
     var onBumpSound: (() -> Unit)? = null
     var onCoinSound: (() -> Unit)? = null
     var onDoorSound: (() -> Unit)? = null
+    var onBrakeHiss: (() -> Unit)? = null
 
     init {
         buildStops()
@@ -199,6 +223,31 @@ class RoadSimulationEngine(
             // Occasional overhead highway board reading "Creator Karan K Singh"
             if (idx % 15 == 9 && z > 150f && !nearStop) {
                 props.add(RoadProp(z, 0f, PropKind.KARAN_BOARD, label = "Creator Karan K Singh"))
+            }
+            // Highway Dhaba with warm chai lights
+            if (idx % 17 == 6 && z > 120f && !nearStop) {
+                val side = if ((idx / 17) % 2 == 0) -1.48f else 1.48f
+                val dhabaName = if ((idx / 17) % 2 == 0) "SHER-E-PUNJAB DHABA" else "KARAN HIGHWAY DHABA"
+                props.add(RoadProp(z, side, PropKind.DHABA, label = dhabaName, variant = idx % 3))
+            }
+            // Indian Petrol Pump
+            if (idx % 23 == 12 && z > 200f && !nearStop) {
+                val side = if ((idx / 23) % 2 == 0) 1.52f else -1.52f
+                props.add(RoadProp(z, side, PropKind.PETROL_PUMP, label = "BHARAT FUEL"))
+            }
+            // NH Toll Plaza gantry
+            if (idx % 34 == 18 && z > 320f && !nearStop) {
+                props.add(RoadProp(z, 0f, PropKind.TOLL_PLAZA, label = "FASTAG TOLL"))
+            }
+            // High-voltage power pylons in far shoulder
+            if (idx % 10 == 2 && !nearStop) {
+                val side = if ((idx / 10) % 2 == 0) -1.95f else 1.95f
+                props.add(RoadProp(z, side, PropKind.PYLON))
+            }
+            // NH speed limit sign
+            if (idx % 14 == 5 && !nearStop) {
+                val limit = if (route.elevationIntensity > 1.0f) "40" else "80"
+                props.add(RoadProp(z, 1.14f, PropKind.SPEED_SIGN, label = limit))
             }
             z += 28f
             idx++
@@ -324,6 +373,21 @@ class RoadSimulationEngine(
         onDoorSound?.invoke()
     }
 
+    fun toggleTurnSignal(signal: TurnSignal) {
+        turnSignal = if (turnSignal == signal) TurnSignal.NONE else signal
+    }
+
+    fun toggleHighBeam() {
+        highBeamOn = !highBeamOn
+        showToast(if (highBeamOn) "High Beam ON" else "Low Beam")
+    }
+
+    fun rearTraffic(): List<TrafficVehicle> =
+        traffic.filter {
+            val relZ = it.zMeters - playerZ
+            relZ in -95f..-4f
+        }.sortedBy { abs(it.zMeters - playerZ) }
+
     fun cycleWeatherMode() {
         val modes = WeatherMode.entries
         weatherMode = modes[(modes.indexOf(weatherMode) + 1) % modes.size]
@@ -357,6 +421,7 @@ class RoadSimulationEngine(
         val dt = rawDt.coerceIn(0f, 0.05f)
         elapsedTime += dt
         if (honkTimer > 0f) honkTimer = (honkTimer - dt).coerceAtLeast(0f)
+        if (brakeHissCooldown > 0f) brakeHissCooldown = (brakeHissCooldown - dt).coerceAtLeast(0f)
         if (bumpFlash > 0f) bumpFlash = (bumpFlash - dt * 2.5f).coerceAtLeast(0f)
         if (toastTimer > 0f) {
             toastTimer -= dt
@@ -463,7 +528,41 @@ class RoadSimulationEngine(
             speedMps -= 6.5f * dt
         }
 
+        // Trigger realistic air-brake hiss when braking hard from highway speed
+        if (brakeInput > 0.55f && abs(speedMps) > 8.0f && brakeHissCooldown <= 0f) {
+            brakeHissCooldown = 1.6f
+            onBrakeHiss?.invoke()
+        }
+
         playerZ = (playerZ + speedMps * dt).coerceAtLeast(0f)
+        wheelSpinPhase = (wheelSpinPhase + speedMps * dt * 2.1f) % (2f * PI.toFloat())
+
+        // Diesel exhaust puffs when accelerating or heavy load
+        val puffInterval = when {
+            throttleInput > 0.5f -> 0.09f
+            throttleInput > 0.1f -> 0.16f
+            else -> 0.34f
+        }
+        exhaustSpawnAccum += dt
+        if (exhaustSpawnAccum >= puffInterval && exhaustPuffs.size < 18) {
+            exhaustSpawnAccum = 0f
+            exhaustPuffs.add(
+                ExhaustPuff(
+                    xOffset = (Random.nextFloat() - 0.5f) * 8f,
+                    rise = 0f,
+                    age = 0f,
+                    size = if (throttleInput > 0.5f) 9f + Random.nextFloat() * 7f else 5f + Random.nextFloat() * 4f
+                )
+            )
+        }
+        val iter = exhaustPuffs.iterator()
+        while (iter.hasNext()) {
+            val puff = iter.next()
+            puff.age += dt * (if (throttleInput > 0.4f) 1.35f else 1.0f)
+            puff.rise += dt * (0.9f + abs(speedMps) * 0.025f)
+            puff.xOffset -= steeringInput * dt * 18f
+            if (puff.age >= 1f) iter.remove()
+        }
 
         // Update AI traffic
         updateTraffic(dt)
@@ -579,6 +678,10 @@ class RoadSimulationEngine(
             .minByOrNull { abs(it.distanceMeters - playerZ) }
             ?.displayName
 
+        val blinkOn = ((elapsedTime * 3.0f).toInt() % 2 == 0)
+        val leftInd = blinkOn && (turnSignal == TurnSignal.LEFT || turnSignal == TurnSignal.HAZARD)
+        val rightInd = blinkOn && (turnSignal == TurnSignal.RIGHT || turnSignal == TurnSignal.HAZARD)
+
         return HudSnapshot(
             speedKmh = abs(speedMps * 3.6f).toInt(),
             rpmFraction = (abs(speedMps * 3.6f) / vehicle.topSpeedKmh.coerceAtLeast(40f)).coerceIn(0.08f, 1f),
@@ -601,7 +704,12 @@ class RoadSimulationEngine(
             bumpFlash = bumpFlash,
             toastText = toastText,
             routeCompleted = routeCompleted,
-            nearestPlayerAhead = nearestAhead
+            nearestPlayerAhead = nearestAhead,
+            turnSignal = turnSignal,
+            leftIndicatorOn = leftInd,
+            rightIndicatorOn = rightInd,
+            highBeam = highBeamOn,
+            wheelSpinPhase = wheelSpinPhase
         )
     }
 }

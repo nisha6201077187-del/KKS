@@ -18,6 +18,12 @@ class HornAndEngineAudio {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var hornJob: Job? = null
+    private var engineJob: Job? = null
+    private var hissJob: Job? = null
+    @Volatile
+    private var targetRpm: Float = 0.1f
+    @Volatile
+    private var engineRunning: Boolean = false
     private val sampleRate = 22050
 
     fun playHorn(hornType: HornType) {
@@ -55,6 +61,119 @@ class HornAndEngineAudio {
             }
             writeOneShot(buf, volume = 0.65f)
         }
+    }
+
+    fun playAirBrakeHiss() {
+        if (hissJob?.isActive == true) return
+        hissJob = scope.launch {
+            val duration = 0.42
+            val count = (sampleRate * duration).toInt()
+            val buf = ShortArray(count)
+            var seed = 0x5A3C1E79
+            var prev = 0.0
+            for (i in 0 until count) {
+                seed = seed * 1664525 + 1013904223
+                val white = ((seed ushr 8) and 0xFFFF) / 32768.0 - 1.0
+                // Gentle high-pass character for authentic bus pneumatic release
+                val hp = white - prev * 0.72
+                prev = white
+                val env = envelope(i, count, attackMs = 18, releaseMs = 190)
+                buf[i] = (hp * env * 13500.0).toInt().coerceIn(-32000, 32000).toShort()
+            }
+            writeOneShot(buf, volume = 0.42f)
+        }
+    }
+
+    fun startEngineLoop() {
+        if (engineRunning) return
+        engineRunning = true
+        engineJob = scope.launch {
+            var track: AudioTrack? = null
+            try {
+                val chunkSamples = 1024
+                val minBuf = AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(chunkSamples * 4)
+
+                track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                track.setVolume(0.28f)
+                track.play()
+
+                val pcm = ShortArray(chunkSamples)
+                var phase = 0.0
+                var turboPhase = 0.0
+                var smoothedRpm = targetRpm.toDouble().coerceIn(0.08, 1.0)
+                var noiseSeed = 13371337
+
+                while (isActive && engineRunning) {
+                    val desired = targetRpm.toDouble().coerceIn(0.08, 1.0)
+                    for (i in 0 until chunkSamples) {
+                        smoothedRpm += (desired - smoothedRpm) * 0.0025
+                        val baseFreq = 34.0 + smoothedRpm * 74.0
+                        phase += 2.0 * PI * baseFreq / sampleRate
+                        if (phase > 2.0 * PI * 100.0) phase -= 2.0 * PI * 100.0
+
+                        // Diesel chug fundamental + cylinder harmonics
+                        val chug = sin(phase) * 0.45 +
+                            sin(phase * 2.0) * 0.28 +
+                            sin(phase * 3.0) * 0.16 +
+                            sin(phase * 0.5) * 0.18
+
+                        // Subtle turbo whine rising above 40% RPM
+                        val turboLevel = ((smoothedRpm - 0.35) / 0.65).coerceIn(0.0, 1.0)
+                        val turboFreq = 620.0 + smoothedRpm * 1450.0
+                        turboPhase += 2.0 * PI * turboFreq / sampleRate
+                        if (turboPhase > 2.0 * PI * 100.0) turboPhase -= 2.0 * PI * 100.0
+                        val turbo = sin(turboPhase) * turboLevel * 0.09
+
+                        // Soft diesel air rattle
+                        noiseSeed = noiseSeed * 1664525 + 1013904223
+                        val n = (((noiseSeed ushr 16) and 0xFF) / 128.0 - 1.0) * 0.05
+
+                        val sample = (chug * (0.48 + smoothedRpm * 0.35) + turbo + n)
+                            .coerceIn(-1.0, 1.0)
+                        pcm[i] = (sample * 21000.0).toInt().toShort()
+                    }
+                    track.write(pcm, 0, chunkSamples)
+                }
+            } catch (_: Exception) {
+                // Safe fallback if AudioTrack is unavailable
+            } finally {
+                try {
+                    track?.stop()
+                    track?.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    fun updateEngineRpm(rpmFraction: Float) {
+        targetRpm = rpmFraction.coerceIn(0.08f, 1f)
+    }
+
+    fun stopEngineLoop() {
+        engineRunning = false
+        engineJob?.cancel()
+        engineJob = null
     }
 
     private fun synthesizeHorn(hornType: HornType): ShortArray {
@@ -202,7 +321,9 @@ class HornAndEngineAudio {
     }
 
     fun release() {
+        stopEngineLoop()
         hornJob?.cancel()
+        hissJob?.cancel()
         scope.cancel()
     }
 }

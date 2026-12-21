@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,12 +37,14 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.DoorSliding
+import androidx.compose.material.icons.filled.Highlight
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -71,7 +74,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -79,12 +81,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.auth.findActivity
 import com.example.audio.HornAndEngineAudio
 import com.example.audio.LocalMusicPlayer
 import com.example.engine.GearMode
 import com.example.engine.HighwayCanvasRenderer
 import com.example.engine.RoadSimulationEngine
+import com.example.engine.TurnSignal
 import com.example.model.CameraMode
 import com.example.model.ConvoyPosition
 import com.example.model.GameCatalog
@@ -133,6 +135,7 @@ fun DriveScreen(
             }
             onCoinSound = { audio.playBoardingCoin() }
             onDoorSound = { audio.playDoorChime() }
+            onBrakeHiss = { audio.playAirBrakeHiss() }
         }
     }
 
@@ -151,6 +154,17 @@ fun DriveScreen(
     var wheelSteer by remember { mutableStateOf(0f) }
 
     BackHandler { showPauseMenu = true }
+
+    DisposableEffect(audio) {
+        audio.startEngineLoop()
+        onDispose {
+            audio.stopEngineLoop()
+        }
+    }
+
+    LaunchedEffect(showPauseMenu) {
+        if (showPauseMenu) audio.stopEngineLoop() else audio.startEngineLoop()
+    }
 
     // 60 FPS game loop
     LaunchedEffect(engine, showPauseMenu) {
@@ -182,6 +196,7 @@ fun DriveScreen(
                     }
                 }
                 hud = engine.snapshot()
+                audio.updateEngineRpm(hud.rpmFraction)
                 frameTick++
             }
         }
@@ -335,12 +350,39 @@ fun DriveScreen(
                     }
                 }
 
-                // Utility switches
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    MiniToggleButton(Icons.Filled.Videocam, cameraMode.label, active = cameraMode == CameraMode.COCKPIT, onClick = onToggleCamera)
-                    MiniToggleButton(Icons.Filled.Lightbulb, "Lights", active = engine.lightsMasterOn) { engine.lightsMasterOn = !engine.lightsMasterOn }
-                    MiniToggleButton(Icons.Filled.Air, "Wipers", active = engine.wipersActive) { engine.wipersActive = !engine.wipersActive }
-                    MiniToggleButton(Icons.Filled.DoorSliding, "Doors", active = engine.doorsOpen) { engine.toggleDoors() }
+                // Utility switches (indicators, high-beam, camera, lights, wipers, doors)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    MiniToggleButton(
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        label = "Left indicator",
+                        active = hud.leftIndicatorOn,
+                        testTag = "turn_left_button"
+                    ) { engine.toggleTurnSignal(TurnSignal.LEFT) }
+                    MiniToggleButton(
+                        icon = Icons.Filled.Warning,
+                        label = "Hazard blinkers",
+                        active = hud.turnSignal == TurnSignal.HAZARD && (hud.leftIndicatorOn || hud.rightIndicatorOn),
+                        testTag = "hazard_button"
+                    ) { engine.toggleTurnSignal(TurnSignal.HAZARD) }
+                    MiniToggleButton(
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        label = "Right indicator",
+                        active = hud.rightIndicatorOn,
+                        testTag = "turn_right_button"
+                    ) { engine.toggleTurnSignal(TurnSignal.RIGHT) }
+                    MiniToggleButton(
+                        icon = Icons.Filled.Highlight,
+                        label = "High beam",
+                        active = hud.highBeam,
+                        testTag = "high_beam_button"
+                    ) { engine.toggleHighBeam() }
+                    MiniToggleButton(Icons.Filled.Videocam, cameraMode.label, active = cameraMode == CameraMode.COCKPIT, testTag = "camera_toggle_button", onClick = onToggleCamera)
+                    MiniToggleButton(Icons.Filled.Lightbulb, "Lights", active = engine.lightsMasterOn, testTag = "lights_toggle_button") { engine.lightsMasterOn = !engine.lightsMasterOn }
+                    MiniToggleButton(Icons.Filled.Air, "Wipers", active = engine.wipersActive, testTag = "wipers_toggle_button") { engine.wipersActive = !engine.wipersActive }
+                    MiniToggleButton(Icons.Filled.DoorSliding, "Doors", active = engine.doorsOpen, testTag = "doors_toggle_button") { engine.toggleDoors() }
                 }
             }
 
@@ -547,12 +589,19 @@ fun DriveScreen(
 }
 
 @Composable
-private fun MiniToggleButton(icon: ImageVector, label: String, active: Boolean, onClick: () -> Unit) {
+private fun MiniToggleButton(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    testTag: String = "",
+    onClick: () -> Unit
+) {
     Surface(
         color = if (active) HighwaySaffron else Color(0xBB111822),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .clickable(onClick = onClick)
+            .let { if (testTag.isNotEmpty()) it.testTag(testTag) else it }
     ) {
         Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             Icon(

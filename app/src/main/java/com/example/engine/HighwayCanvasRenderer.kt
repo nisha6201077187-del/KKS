@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import com.example.model.CameraMode
@@ -35,7 +36,6 @@ fun HighwayCanvasRenderer(
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier.fillMaxSize()) {
-        // Touch frameTick so Compose redraws smoothly each frame
         @Suppress("UNUSED_VARIABLE")
         val tick = frameTick
 
@@ -64,27 +64,43 @@ fun HighwayCanvasRenderer(
         val horizonY = h * (if (cameraMode == CameraMode.COCKPIT) 0.44f else 0.42f) +
             (engine.roadHillAt(engine.playerZ) * 0.9f)
 
-        // 1. Sky gradient
-        val skyTopDay = if (isRain || isFog) Color(0xFF4F6272) else if (isSnow) Color(0xFF6B86A0) else Color(0xFF1D6FA5)
-        val skyBotDay = if (isRain || isFog) Color(0xFF8C9EAE) else if (isSnow) Color(0xFFCDE0F0) else Color(0xFF8AD4F5)
-        val skyTop = lerp(lerp(skyTopDay, Color(0xFF4A2545), sunsetFactor), Color(0xFF070C18), nightFactor)
+        val blinkOn = ((engine.elapsedTime * 3.0f).toInt() % 2 == 0)
+        val leftInd = blinkOn && (engine.turnSignal == TurnSignal.LEFT || engine.turnSignal == TurnSignal.HAZARD)
+        val rightInd = blinkOn && (engine.turnSignal == TurnSignal.RIGHT || engine.turnSignal == TurnSignal.HAZARD)
+
+        // 1. Sky gradient with richer Indian dusk/night palette
+        val skyTopDay = if (isRain || isFog) Color(0xFF435768) else if (isSnow) Color(0xFF637E9A) else Color(0xFF125A94)
+        val skyBotDay = if (isRain || isFog) Color(0xFF8A9DAE) else if (isSnow) Color(0xFFD2E4F2) else Color(0xFF9AD9FA)
+        val skyTop = lerp(lerp(skyTopDay, Color(0xFF4A2545), sunsetFactor), Color(0xFF060A16), nightFactor)
         val skyBot = lerp(lerp(skyBotDay, Color(0xFFFF8C42), sunsetFactor), Color(0xFF14213D), nightFactor)
         drawRect(
-            brush = Brush.verticalGradient(listOf(skyTop, skyBot), 0f, horizonY + 12f),
-            size = Size(w, horizonY + 12f)
+            brush = Brush.verticalGradient(listOf(skyTop, skyBot), 0f, horizonY + 14f),
+            size = Size(w, horizonY + 14f)
         )
 
-        // 2. Stars at night
-        if (nightFactor > 0.35f) {
-            for (i in 0 until 42) {
-                val sx = ((i * 97.3f + 13f) % 100f) / 100f * w
-                val sy = ((i * 53.7f + 7f) % 100f) / 100f * (horizonY * 0.72f)
-                val tw = 0.55f + 0.45f * sin(engine.elapsedTime * 2.5f + i)
-                drawCircle(Color.White.copy(alpha = nightFactor * tw * 0.85f), 1.8f + (i % 2), Offset(sx, sy))
+        // 2. Soft moving clouds during day/sunset
+        if (nightFactor < 0.75f) {
+            val cloudAlpha = (1f - nightFactor * 0.8f) * (if (isRain || isFog) 0.42f else 0.28f)
+            val cloudCol = if (isRain) Color(0xFFCBD5E1) else Color.White
+            for (i in 0 until 6) {
+                val cxCloud = ((i * w * 0.22f + engine.elapsedTime * (4f + i * 0.6f)) % (w + 180f)) - 90f
+                val cyCloud = horizonY * (0.16f + (i % 3) * 0.14f)
+                drawOval(cloudCol.copy(alpha = cloudAlpha), Offset(cxCloud, cyCloud), Size(110f + (i % 2) * 40f, 28f))
+                drawOval(cloudCol.copy(alpha = cloudAlpha), Offset(cxCloud + 26f, cyCloud - 10f), Size(68f, 26f))
             }
         }
 
-        // 3. Sun / Moon
+        // 3. Twinkling stars at night
+        if (nightFactor > 0.35f) {
+            for (i in 0 until 54) {
+                val sx = ((i * 97.3f + 13f) % 100f) / 100f * w
+                val sy = ((i * 53.7f + 7f) % 100f) / 100f * (horizonY * 0.72f)
+                val tw = 0.50f + 0.50f * sin(engine.elapsedTime * 2.5f + i)
+                drawCircle(Color.White.copy(alpha = nightFactor * tw * 0.88f), 1.6f + (i % 2), Offset(sx, sy))
+            }
+        }
+
+        // 4. Sun / Moon with halo
         val orbX = w * (0.28f + (engine.dayPhase * 0.55f))
         val orbY = horizonY * (0.34f + sunsetFactor * 0.44f)
         val orbColor = when {
@@ -92,10 +108,11 @@ fun HighwayCanvasRenderer(
             sunsetFactor > 0.2f -> Color(0xFFFFB74D)
             else -> Color(0xFFFFEE93)
         }
-        drawCircle(orbColor.copy(alpha = 0.24f), 64f, Offset(orbX, orbY))
-        drawCircle(orbColor, 28f, Offset(orbX, orbY))
+        drawCircle(orbColor.copy(alpha = 0.20f), 76f, Offset(orbX, orbY))
+        drawCircle(orbColor.copy(alpha = 0.34f), 46f, Offset(orbX, orbY))
+        drawCircle(orbColor, 26f, Offset(orbX, orbY))
 
-        // 4. Parallax State Backdrop Hills & Landmarks
+        // 5. Parallax State Backdrop Hills & Iconic Indian Landmarks
         val curveShift = -engine.roadCurveAt(engine.playerZ) * 90f
         drawStateBackdrop(
             w = w,
@@ -104,14 +121,15 @@ fun HighwayCanvasRenderer(
             landmark = route.landmark,
             farColor = lerp(route.farHillColor, Color(0xFF141E2B), nightFactor * 0.75f),
             nearColor = lerp(route.hillColor, Color(0xFF0E1621), nightFactor * 0.75f),
-            isSnow = isSnow || route.allowSnow
+            isSnow = isSnow || route.allowSnow,
+            time = engine.elapsedTime
         )
 
-        // 5. Pseudo-3D Road Strips
-        val stripCount = 78
-        val maxDist = 260f
+        // 6. Pseudo-3D Road Strips
+        val stripCount = 82
+        val maxDist = 265f
         val playerCurve = engine.roadCurveAt(engine.playerZ)
-        var xBase = w / 2f + engine.shakeOffset
+        val xBase = w / 2f + engine.shakeOffset
         val groundBaseColor = if (isSnow) Color(0xFFD6E3EC) else route.grassLight
 
         fun projectX(zRel: Float, lateral: Float): Float {
@@ -178,15 +196,24 @@ fun HighwayCanvasRenderer(
                 blue = (route.roadTint.blue * 1.08f).coerceAtMost(1f)
             )
             val roadCol = lerp(
-                if (isRain) lerp(roadBase, Color(0xFF1F2B38), 0.35f) else roadBase,
-                Color(0xFF0D1219),
-                nightFactor * 0.6f
+                if (isRain) lerp(roadBase, Color(0xFF1A2636), 0.42f) else roadBase,
+                Color(0xFF0B1017),
+                nightFactor * 0.62f
             )
             val roadPath = Path().apply {
                 moveTo(left1, yTop); lineTo(right1, yTop)
                 lineTo(right0, yBot); lineTo(left0, yBot); close()
             }
             drawPath(roadPath, roadCol)
+
+            // Wet asphalt shimmering lamp reflections during rain
+            if (isRain && even && i < 42) {
+                val reflAlpha = (0.11f + nightFactor * 0.14f) * (1f - i / 48f)
+                val rx0 = projectX(z0, -0.58f)
+                val rx1 = projectX(z0, 0.58f)
+                drawLine(Color(0xFFFFD54F).copy(alpha = reflAlpha), Offset(rx0, yBot), Offset(rx0, yTop), strokeWidth = 4f)
+                drawLine(Color(0xFF81D4FA).copy(alpha = reflAlpha * 0.8f), Offset(rx1, yBot), Offset(rx1, yTop), strokeWidth = 3f)
+            }
 
             // 3-lane dashed markings
             if (even) {
@@ -199,34 +226,37 @@ fun HighwayCanvasRenderer(
                         moveTo(m1 - mw1, yTop); lineTo(m1 + mw1, yTop)
                         lineTo(m0 + mw0, yBot); lineTo(m0 - mw0, yBot); close()
                     }
-                    drawPath(linePath, Color(0xFFF5F3ED).copy(alpha = 0.85f - nightFactor * 0.2f))
+                    drawPath(linePath, Color(0xFFF5F3ED).copy(alpha = 0.86f - nightFactor * 0.2f))
                 }
             }
         }
 
-        // 6. Headlight light cones across asphalt at night/fog/rain
+        // 7. Headlight cones (Low Beam vs High Beam!)
         if (engine.lightsMasterOn && ("headlights" in enabledLights || "fog_lamps" in enabledLights) &&
-            (nightFactor > 0.2f || isFog || isRain)
+            (nightFactor > 0.18f || isFog || isRain || engine.highBeamOn)
         ) {
-            val coneAlpha = (nightFactor * 0.34f + (if (isFog) 0.14f else 0f)).coerceAtMost(0.45f)
-            val coneColor = if ("fog_lamps" in enabledLights) Color(0xFFFFD54F) else Color(0xFFFFF5CC)
+            val boost = if (engine.highBeamOn) 1.55f else 1.0f
+            val reach = if (engine.highBeamOn) 0.0f else 18f
+            val coneAlpha = ((nightFactor * 0.30f + (if (isFog) 0.12f else 0f) + (if (engine.highBeamOn) 0.14f else 0f)) * boost).coerceAtMost(0.58f)
+            val coneColor = if ("fog_lamps" in enabledLights && !engine.highBeamOn) Color(0xFFFFD54F) else Color(0xFFFFF8E1)
+            val spread = if (engine.highBeamOn) 0.05f else 0.14f
             val leftBeam = Path().apply {
-                moveTo(w * 0.42f, h * 0.88f)
-                lineTo(w * 0.12f, horizonY + 18f)
-                lineTo(w * 0.50f, horizonY + 18f)
+                moveTo(w * 0.41f, h * 0.88f)
+                lineTo(w * spread, horizonY + reach)
+                lineTo(w * 0.50f, horizonY + reach)
                 close()
             }
             val rightBeam = Path().apply {
-                moveTo(w * 0.58f, h * 0.88f)
-                lineTo(w * 0.50f, horizonY + 18f)
-                lineTo(w * 0.88f, horizonY + 18f)
+                moveTo(w * 0.59f, h * 0.88f)
+                lineTo(w * 0.50f, horizonY + reach)
+                lineTo(w * (1f - spread), horizonY + reach)
                 close()
             }
             drawPath(leftBeam, coneColor.copy(alpha = coneAlpha))
             drawPath(rightBeam, coneColor.copy(alpha = coneAlpha))
         }
 
-        // 7. Collect & depth-sort all visible props, traffic, and multiplayer convoys
+        // 8. Collect & depth-sort all visible props, traffic, and multiplayer convoys
         data class DrawableObj(val zRel: Float, val draw: DrawScope.() -> Unit)
         val drawList = mutableListOf<DrawableObj>()
 
@@ -259,8 +289,17 @@ fun HighwayCanvasRenderer(
                         liveryName = tv.liveryName,
                         nightFactor = nightFactor,
                         time = engine.elapsedTime,
-                        honking = tv.honkYieldTimer > 2.0f
+                        honking = tv.honkYieldTimer > 2.0f,
+                        wheelSpin = engine.wheelSpinPhase
                     )
+                    if (isRain && sc > 0.14f) {
+                        // Wet road taillight reflection streak under vehicle
+                        drawRect(
+                            color = Color(0xFFFF1744).copy(alpha = 0.24f * (0.6f + nightFactor)),
+                            topLeft = Offset(px - 22f * sc, py),
+                            size = Size(44f * sc, 28f * sc)
+                        )
+                    }
                 })
             }
         }
@@ -290,7 +329,8 @@ fun HighwayCanvasRenderer(
                         nightFactor = nightFactor,
                         time = engine.elapsedTime,
                         tagName = rp.displayName,
-                        honking = rp.honking
+                        honking = rp.honking,
+                        wheelSpin = engine.wheelSpinPhase
                     )
                 })
             }
@@ -299,13 +339,13 @@ fun HighwayCanvasRenderer(
         drawList.sortByDescending { it.zRel }
         for (item in drawList) item.draw(this)
 
-        // 8. Rain / Snow / Fog overlays
+        // 9. Rain / Snow / Fog overlays
         if (isFog) {
             drawRect(
                 brush = Brush.verticalGradient(
                     listOf(
-                        Color(0xFFB8C7D4).copy(alpha = 0.25f),
-                        Color(0xFFCAD6E0).copy(alpha = 0.45f),
+                        Color(0xFFB8C7D4).copy(alpha = 0.28f),
+                        Color(0xFFCAD6E0).copy(alpha = 0.48f),
                         Color.Transparent
                     ),
                     startY = horizonY - 40f,
@@ -318,7 +358,7 @@ fun HighwayCanvasRenderer(
                 val x1 = p.x * w
                 val y1 = p.y * h
                 drawLine(
-                    color = Color(0xFFD6EFFF).copy(alpha = 0.55f),
+                    color = Color(0xFFD6EFFF).copy(alpha = 0.58f),
                     start = Offset(x1, y1),
                     end = Offset(x1 - 12f, y1 + 32f * p.size * 0.5f),
                     strokeWidth = 2f
@@ -335,7 +375,7 @@ fun HighwayCanvasRenderer(
             }
         }
 
-        // 9. Player vehicle (Chase 3D) or Cockpit Windshield
+        // 10. Player vehicle (Chase 3D) or HD Cockpit Windshield + Live Rear-View Mirrors
         if (cameraMode == CameraMode.CHASE) {
             val scale = (w / 720f).coerceIn(0.65f, 1.35f)
             drawPlayerVehicleChase(
@@ -350,22 +390,39 @@ fun HighwayCanvasRenderer(
                 braking = engine.brakeInput > 0.1f,
                 honking = engine.honkTimer > 0f,
                 nightFactor = nightFactor,
-                time = engine.elapsedTime
+                time = engine.elapsedTime,
+                leftIndicatorOn = leftInd,
+                rightIndicatorOn = rightInd,
+                wheelSpinPhase = engine.wheelSpinPhase,
+                exhaustPuffs = engine.exhaustPuffs
             )
         } else {
+            val rpm = (abs(engine.speedMps * 3.6f) / engine.vehicle.topSpeedKmh.coerceAtLeast(40f)).coerceIn(0.08f, 1f)
             drawCockpitOverlay(
                 w = w,
                 h = h,
                 vehicleName = engine.vehicle.name,
                 routeTitle = engine.route.routeTitle,
+                speedKmh = abs(engine.speedMps * 3.6f).toInt(),
+                topSpeedKmh = engine.vehicle.topSpeedKmh,
+                rpmFraction = rpm,
+                gearLabel = engine.gear.label,
                 enabledDecor = enabledDecor,
                 wipersActive = engine.wipersActive,
                 wipersPhase = engine.wipersPhase,
-                steeringAngle = engine.steeringInput * 36f
+                isRain = isRain,
+                steeringAngle = engine.steeringInput * 36f,
+                leftInd = leftInd,
+                rightInd = rightInd,
+                highBeam = engine.highBeamOn,
+                rearTraffic = engine.rearTraffic(),
+                playerZ = engine.playerZ,
+                time = engine.elapsedTime,
+                nightFactor = nightFactor
             )
         }
 
-        // 10. Bump flash
+        // 11. Bump flash
         if (engine.bumpFlash > 0f) {
             drawRect(Color(0xFFFF1744).copy(alpha = engine.bumpFlash * 0.25f))
         }
@@ -379,19 +436,20 @@ private fun DrawScope.drawStateBackdrop(
     landmark: LandmarkStyle,
     farColor: Color,
     nearColor: Color,
-    isSnow: Boolean
+    isSnow: Boolean,
+    time: Float
 ) {
-    // Far range
+    // Far mountain range
     val farPath = Path().apply {
         moveTo(0f, horizonY + 4f)
-        val steps = 8
+        val steps = 10
         for (i in 0..steps) {
             val x = w * (i.toFloat() / steps)
             val peak = when (landmark) {
-                LandmarkStyle.SNOW_PEAKS -> (if (i % 2 == 0) 95f else 48f)
-                LandmarkStyle.DESERT_DUNES -> (if (i % 2 == 0) 42f else 22f)
-                LandmarkStyle.CITY_SKYLINE -> 34f
-                else -> (if (i % 2 == 0) 68f else 36f)
+                LandmarkStyle.SNOW_PEAKS -> (if (i % 2 == 0) 108f else 54f)
+                LandmarkStyle.DESERT_DUNES -> (if (i % 2 == 0) 44f else 20f)
+                LandmarkStyle.CITY_SKYLINE -> 38f
+                else -> (if (i % 2 == 0) 74f else 38f)
             }
             lineTo(x + (curveShift * 0.18f), horizonY - peak - sin(i * 1.3f) * 18f)
         }
@@ -400,19 +458,19 @@ private fun DrawScope.drawStateBackdrop(
     }
     drawPath(farPath, farColor)
 
-    // Snow caps
+    // Multi-ridge Himalayan snow caps
     if (isSnow && landmark == LandmarkStyle.SNOW_PEAKS) {
-        val steps = 8
+        val steps = 10
         for (i in 0..steps step 2) {
             val px = w * (i.toFloat() / steps) + curveShift * 0.18f
-            val py = horizonY - 95f - sin(i * 1.3f) * 18f
+            val py = horizonY - 108f - sin(i * 1.3f) * 18f
             val cap = Path().apply {
                 moveTo(px, py)
-                lineTo(px - 28f, py + 34f)
-                lineTo(px + 28f, py + 34f)
+                lineTo(px - 32f, py + 40f)
+                lineTo(px + 32f, py + 40f)
                 close()
             }
-            drawPath(cap, Color.White.copy(alpha = 0.78f))
+            drawPath(cap, Color.White.copy(alpha = 0.84f))
         }
     }
 
@@ -420,44 +478,74 @@ private fun DrawScope.drawStateBackdrop(
     val lx = w * 0.54f + curveShift * 0.35f
     when (landmark) {
         LandmarkStyle.FORT_DOME -> {
-            drawOval(nearColor, Offset(lx - 44f, horizonY - 76f), Size(88f, 64f))
-            drawRect(nearColor, Offset(lx - 72f, horizonY - 36f), Size(144f, 40f))
-            drawRect(nearColor, Offset(lx - 86f, horizonY - 72f), Size(12f, 76f))
-            drawRect(nearColor, Offset(lx + 74f, horizonY - 72f), Size(12f, 76f))
+            // Taj Mahal / Charminar / Mysore palace silhouette
+            drawOval(nearColor, Offset(lx - 44f, horizonY - 82f), Size(88f, 68f))
+            drawLine(nearColor, Offset(lx, horizonY - 82f), Offset(lx, horizonY - 102f), strokeWidth = 3f)
+            drawRect(nearColor, Offset(lx - 78f, horizonY - 38f), Size(156f, 42f))
+            drawRect(nearColor, Offset(lx - 96f, horizonY - 84f), Size(12f, 88f))
+            drawRect(nearColor, Offset(lx + 84f, horizonY - 84f), Size(12f, 88f))
+            drawOval(nearColor, Offset(lx - 100f, horizonY - 94f), Size(20f, 14f))
+            drawOval(nearColor, Offset(lx + 80f, horizonY - 94f), Size(20f, 14f))
         }
         LandmarkStyle.CITY_SKYLINE -> {
-            val heights = listOf(46f, 88f, 64f, 112f, 74f, 96f, 52f)
+            val heights = listOf(46f, 92f, 64f, 124f, 78f, 102f, 54f, 72f)
             heights.forEachIndexed { idx, bh ->
-                drawRect(nearColor, Offset(lx - 140f + idx * 42f, horizonY - bh), Size(32f, bh + 4f))
+                val bx = lx - 160f + idx * 42f
+                drawRect(nearColor, Offset(bx, horizonY - bh), Size(32f, bh + 4f))
+                // Lit skyline window dots
+                for (wy in 12 until bh.toInt() - 8 step 14) {
+                    if ((idx + wy) % 3 == 0) {
+                        drawRect(Color(0xFFFFE082).copy(alpha = 0.25f), Offset(bx + 7f, horizonY - bh + wy), Size(5f, 5f))
+                        drawRect(Color(0xFFFFE082).copy(alpha = 0.25f), Offset(bx + 19f, horizonY - bh + wy), Size(5f, 5f))
+                    }
+                }
             }
         }
         LandmarkStyle.BRIDGE_ARCH -> {
+            // Howrah cantilever truss silhouette
             val bridge = Path().apply {
-                moveTo(w * 0.12f, horizonY)
-                quadraticTo(lx, horizonY - 95f, w * 0.88f, horizonY)
+                moveTo(w * 0.08f, horizonY)
+                quadraticTo(lx, horizonY - 106f, w * 0.92f, horizonY)
             }
             drawPath(bridge, nearColor, style = Stroke(width = 8f))
-            for (i in 1..7) {
-                val tx = w * (0.12f + i * 0.095f)
-                drawLine(nearColor, Offset(tx, horizonY), Offset(tx, horizonY - 58f), strokeWidth = 3f)
+            for (i in 1..9) {
+                val tx = w * (0.08f + i * 0.084f)
+                drawLine(nearColor, Offset(tx, horizonY), Offset(tx, horizonY - 64f), strokeWidth = 3f)
             }
+            drawRect(nearColor, Offset(w * 0.22f, horizonY - 92f), Size(18f, 96f))
+            drawRect(nearColor, Offset(w * 0.76f, horizonY - 92f), Size(18f, 96f))
         }
         LandmarkStyle.TEMPLE_TOWER -> {
             val gopuram = Path().apply {
-                moveTo(lx - 34f, horizonY)
-                lineTo(lx - 14f, horizonY - 92f)
-                lineTo(lx + 14f, horizonY - 92f)
-                lineTo(lx + 34f, horizonY)
+                moveTo(lx - 38f, horizonY)
+                lineTo(lx - 15f, horizonY - 100f)
+                lineTo(lx + 15f, horizonY - 100f)
+                lineTo(lx + 38f, horizonY)
                 close()
             }
             drawPath(gopuram, nearColor)
+            for (tier in 1..4) {
+                val ty = horizonY - tier * 20f
+                val tw = 36f - tier * 4.5f
+                drawLine(Color(0xFFFFD54F).copy(alpha = 0.22f), Offset(lx - tw, ty), Offset(lx + tw, ty), strokeWidth = 2f)
+            }
+        }
+        LandmarkStyle.PALM_COAST -> {
+            // Shimmering coastal lagoon strip on horizon
+            drawRect(Color(0xFF00ACC1).copy(alpha = 0.35f), Offset(0f, horizonY - 18f), Size(w, 22f))
+            val shimmerX = (w * 0.3f + sin(time * 1.4f) * 40f)
+            drawRect(Color.White.copy(alpha = 0.22f), Offset(shimmerX, horizonY - 12f), Size(120f, 3f))
+            for (i in 0..6) {
+                val x = w * (i.toFloat() / 6f) + curveShift * 0.35f
+                drawCircle(nearColor, 26f, Offset(x, horizonY - 14f))
+            }
         }
         else -> {
             val nearPath = Path().apply {
                 moveTo(0f, horizonY + 4f)
                 for (i in 0..6) {
                     val x = w * (i.toFloat() / 6f) + curveShift * 0.35f
-                    val peak = if (i % 2 == 1) 52f else 24f
+                    val peak = if (i % 2 == 1) 56f else 24f
                     lineTo(x, horizonY - peak)
                 }
                 lineTo(w, horizonY + 4f)
@@ -526,7 +614,7 @@ private fun DrawScope.drawRoadProp(
             drawLine(Color(0xFF546E7A), Offset(px, py - h), Offset(px + arm, py - h), strokeWidth = 3f * sc)
             drawCircle(Color(0xFFFFE082), 5f * sc, Offset(px + arm, py - h + 3f * sc))
             if (nightFactor > 0.25f) {
-                drawCircle(Color(0xFFFFD54F).copy(alpha = 0.38f * nightFactor), 26f * sc, Offset(px + arm, py - h + 6f * sc))
+                drawCircle(Color(0xFFFFD54F).copy(alpha = 0.42f * nightFactor), 30f * sc, Offset(px + arm, py - h + 6f * sc))
             }
         }
         PropKind.KM_STONE -> {
@@ -538,6 +626,100 @@ private fun DrawScope.drawRoadProp(
                 sharedTextPaint.color = android.graphics.Color.rgb(20, 24, 30)
                 sharedTextPaint.textSize = (8.5f * sc).coerceAtLeast(7f)
                 drawContext.canvas.nativeCanvas.drawText(prop.label, px, py - sh * 0.26f, sharedTextPaint)
+            }
+        }
+        PropKind.SPEED_SIGN -> {
+            val poleH = 74f * sc
+            drawLine(Color(0xFF78909C), Offset(px, py), Offset(px, py - poleH), strokeWidth = 4f * sc)
+            drawCircle(Color.White, 16f * sc, Offset(px, py - poleH))
+            drawCircle(Color(0xFFD32F2F), 16f * sc, Offset(px, py - poleH), style = Stroke(width = 3.5f * sc))
+            if (sc > 0.22f) {
+                sharedTextPaint.color = android.graphics.Color.BLACK
+                sharedTextPaint.textSize = (11f * sc).coerceAtLeast(7f)
+                drawContext.canvas.nativeCanvas.drawText(prop.label, px, py - poleH + 4f * sc, sharedTextPaint)
+            }
+        }
+        PropKind.PYLON -> {
+            val ph = 180f * sc
+            drawLine(Color(0xFF546E7A), Offset(px - 20f * sc, py), Offset(px, py - ph), strokeWidth = 3f * sc)
+            drawLine(Color(0xFF546E7A), Offset(px + 20f * sc, py), Offset(px, py - ph), strokeWidth = 3f * sc)
+            drawLine(Color(0xFF546E7A), Offset(px - 36f * sc, py - ph * 0.72f), Offset(px + 36f * sc, py - ph * 0.72f), strokeWidth = 2.5f * sc)
+            drawLine(Color(0xFF546E7A), Offset(px - 26f * sc, py - ph * 0.88f), Offset(px + 26f * sc, py - ph * 0.88f), strokeWidth = 2.5f * sc)
+            // Faint sagged cable hint
+            drawLine(Color(0xFF37474F).copy(alpha = 0.45f), Offset(px - 36f * sc, py - ph * 0.72f), Offset(px + 80f * sc, py - ph * 0.65f), strokeWidth = 1.5f)
+        }
+        PropKind.DHABA -> {
+            // Iconic glowing Indian Highway Dhaba!
+            val dw = 178f * sc
+            val dh = 92f * sc
+            val left = if (prop.side < 0) px - dw * 0.88f else px - dw * 0.12f
+            // Building shell
+            drawRoundRect(Color(0xFF5D4037), Offset(left, py - dh), Size(dw, dh), CornerRadius(6f * sc, 6f * sc))
+            // Striped warm awning
+            drawRect(Color(0xFFE65100), Offset(left - 8f * sc, py - dh * 0.72f), Size(dw + 16f * sc, 16f * sc))
+            // Warm glowing front bay
+            drawRect(Color(0xFFFFD54F).copy(alpha = 0.45f + nightFactor * 0.4f), Offset(left + 14f * sc, py - dh * 0.50f), Size(dw - 28f * sc, dh * 0.46f))
+            // String fairy bulbs along roof
+            for (b in 0..6) {
+                val bx = left + 10f * sc + b * ((dw - 20f * sc) / 6f)
+                val col = if (b % 2 == 0) Color(0xFFFFEB3B) else Color(0xFFFF5722)
+                drawCircle(col, 3.8f * sc, Offset(bx, py - dh + 4f * sc))
+                if (nightFactor > 0.25f) {
+                    drawCircle(col.copy(alpha = 0.45f * nightFactor), 14f * sc, Offset(bx, py - dh + 4f * sc))
+                }
+            }
+            if (sc > 0.14f) {
+                sharedTextPaint.color = android.graphics.Color.WHITE
+                sharedTextPaint.textSize = (12.5f * sc).coerceAtLeast(7.5f)
+                drawContext.canvas.nativeCanvas.drawText(
+                    prop.label.take(20),
+                    left + dw / 2f,
+                    py - dh - 6f * sc,
+                    sharedTextPaint
+                )
+            }
+        }
+        PropKind.PETROL_PUMP -> {
+            // Red/Blue Indian Petrol Station Canopy
+            val pw = 166f * sc
+            val ph = 112f * sc
+            val left = if (prop.side < 0) px - pw * 0.85f else px - pw * 0.15f
+            // Support pillars
+            drawRect(Color(0xFFECEFF1), Offset(left + 20f * sc, py - ph), Size(10f * sc, ph))
+            drawRect(Color(0xFFECEFF1), Offset(left + pw - 30f * sc, py - ph), Size(10f * sc, ph))
+            // Bright canopy
+            drawRoundRect(Color(0xFF0D47A1), Offset(left, py - ph - 22f * sc), Size(pw, 26f * sc), CornerRadius(5f * sc, 5f * sc))
+            drawRect(Color(0xFFFF6F00), Offset(left, py - ph - 6f * sc), Size(pw, 8f * sc))
+            // Fuel dispenser islands
+            drawRoundRect(Color(0xFFD32F2F), Offset(left + pw * 0.30f, py - 34f * sc), Size(18f * sc, 34f * sc), CornerRadius(3f * sc, 3f * sc))
+            drawRoundRect(Color(0xFFD32F2F), Offset(left + pw * 0.62f, py - 34f * sc), Size(18f * sc, 34f * sc), CornerRadius(3f * sc, 3f * sc))
+            if (nightFactor > 0.2f) {
+                drawRect(Color.White.copy(alpha = 0.22f * nightFactor), Offset(left + 8f * sc, py - ph), Size(pw - 16f * sc, ph))
+            }
+            if (sc > 0.16f) {
+                sharedTextPaint.color = android.graphics.Color.WHITE
+                sharedTextPaint.textSize = (11.5f * sc).coerceAtLeast(7f)
+                drawContext.canvas.nativeCanvas.drawText(prop.label, left + pw / 2f, py - ph - 9f * sc, sharedTextPaint)
+            }
+        }
+        PropKind.TOLL_PLAZA -> {
+            // Multi-lane NH FASTag Toll Plaza overhead gantry!
+            val span = 390f * sc
+            val topY = py - 154f * sc
+            drawLine(Color(0xFF607D8B), Offset(px - span / 2f, py), Offset(px - span / 2f, topY), strokeWidth = 10f * sc)
+            drawLine(Color(0xFF607D8B), Offset(px + span / 2f, py), Offset(px + span / 2f, topY), strokeWidth = 10f * sc)
+            drawRect(Color(0xFF263238), Offset(px - span / 2f, topY - 34f * sc), Size(span, 34f * sc))
+            drawRect(Color(0xFFFFB300), Offset(px - span / 2f, topY - 6f * sc), Size(span, 6f * sc))
+            // Booth islands + red/white toll barrier arms
+            for (b in listOf(-0.32f, 0.32f)) {
+                val bx = px + span * b
+                drawRoundRect(Color(0xFFCFD8DC), Offset(bx - 16f * sc, py - 58f * sc), Size(32f * sc, 58f * sc), CornerRadius(4f * sc, 4f * sc))
+                drawLine(Color(0xFF4CAF50), Offset(bx, topY + 12f * sc), Offset(bx, topY + 24f * sc), strokeWidth = 6f * sc)
+            }
+            if (sc > 0.12f) {
+                sharedTextPaint.color = android.graphics.Color.rgb(255, 213, 79)
+                sharedTextPaint.textSize = (18f * sc).coerceAtLeast(8f)
+                drawContext.canvas.nativeCanvas.drawText("FASTAG TOLL • KKS HIGHWAY", px, topY - 12f * sc, sharedTextPaint)
             }
         }
         PropKind.KARAN_WALL -> {
@@ -580,13 +762,11 @@ private fun DrawScope.drawRoadProp(
             }
         }
         PropKind.BUS_STOP -> {
-            val bw = 112f * sc
-            val bh = 78f * sc
+            val bw = 116f * sc
+            val bh = 80f * sc
             drawRect(Color(0xFF37474F), Offset(px - bw / 2f, py - bh), Size(bw, bh))
             drawRect(Color(0xFFFF9933), Offset(px - bw / 2f - 6f * sc, py - bh - 12f * sc), Size(bw + 12f * sc, 16f * sc))
-            // Glowing bus stop badge
-            drawRoundRect(Color(0xFF10B981), Offset(px - 22f * sc, py - bh - 28f * sc), Size(44f * sc, 16f * sc), CornerRadius(4f * sc, 4f * sc))
-            // Waiting passenger silhouettes
+            drawRoundRect(Color(0xFF10B981), Offset(px - 24f * sc, py - bh - 28f * sc), Size(48f * sc, 16f * sc), CornerRadius(4f * sc, 4f * sc))
             val bob = sin(time * 5f + prop.variant) * 2.5f * sc
             for (i in -1..1) {
                 val ux = px + i * 22f * sc
@@ -609,25 +789,76 @@ private fun DrawScope.drawCockpitOverlay(
     h: Float,
     vehicleName: String,
     routeTitle: String,
+    speedKmh: Int,
+    topSpeedKmh: Float,
+    rpmFraction: Float,
+    gearLabel: String,
     enabledDecor: Set<String>,
     wipersActive: Boolean,
     wipersPhase: Float,
-    steeringAngle: Float
+    isRain: Boolean,
+    steeringAngle: Float,
+    leftInd: Boolean,
+    rightInd: Boolean,
+    highBeam: Boolean,
+    rearTraffic: List<TrafficVehicle>,
+    playerZ: Float,
+    time: Float,
+    nightFactor: Float
 ) {
-    // Windshield top visor frame + glowing destination tint
+    // Raindrops clinging to windshield glass
+    if (isRain) {
+        val dropAlpha = if (wipersActive) 0.22f else 0.45f
+        for (i in 0 until 24) {
+            val dx = ((i * 73.1f + 11f) % 90f + 5f) / 100f * w
+            val dy = ((i * 41.9f + time * 14f) % 58f + 12f) / 100f * h
+            drawCircle(Color(0xFFE0F7FA).copy(alpha = dropAlpha), 3.2f, Offset(dx, dy))
+        }
+    }
+
+    // Windshield top visor frame
     drawRect(Color(0xFF0E131B), Offset(0f, 0f), Size(w, h * 0.10f))
     if ("marigold" in enabledDecor) {
         val count = 14
         for (i in 0 until count) {
             val t = i.toFloat() / (count - 1)
             val gx = w * 0.08f + t * w * 0.84f
-            val gy = h * 0.10f + sin(t * PI.toFloat()) * 24f
-            drawCircle(if (i % 2 == 0) Color(0xFFFF9933) else Color(0xFFF2B705), 10f, Offset(gx, gy))
+            val gy = h * 0.10f + sin(t * PI.toFloat()) * 22f
+            drawCircle(if (i % 2 == 0) Color(0xFFFF9933) else Color(0xFFF2B705), 9f, Offset(gx, gy))
         }
     }
+    // Hanging swinging dashboard pendant
+    val sway = sin(time * 2.6f - steeringAngle * 0.04f) * 14f
+    drawLine(Color(0xFFF2B705), Offset(w * 0.50f, h * 0.10f), Offset(w * 0.50f + sway, h * 0.22f), strokeWidth = 2.5f)
+    drawCircle(Color(0xFFFF9933), 9f, Offset(w * 0.50f + sway, h * 0.23f))
+
     // Side pillars
     drawRect(Color(0xFF10161F), Offset(0f, 0f), Size(w * 0.04f, h))
     drawRect(Color(0xFF10161F), Offset(w * 0.96f, 0f), Size(w * 0.04f, h))
+
+    // LIVE Side Rear-View Mirrors!
+    val mirrorW = (w * 0.10f).coerceIn(72f, 118f)
+    val mirrorH = (h * 0.23f).coerceIn(82f, 132f)
+    drawRearViewMirror(
+        x = w * 0.045f,
+        y = h * 0.20f,
+        mw = mirrorW,
+        mh = mirrorH,
+        isLeft = true,
+        rearTraffic = rearTraffic,
+        playerZ = playerZ,
+        nightFactor = nightFactor
+    )
+    drawRearViewMirror(
+        x = w * 0.955f - mirrorW,
+        y = h * 0.20f,
+        mw = mirrorW,
+        mh = mirrorH,
+        isLeft = false,
+        rearTraffic = rearTraffic,
+        playerZ = playerZ,
+        nightFactor = nightFactor
+    )
 
     // Animated windshield wipers
     if (wipersActive) {
@@ -639,30 +870,163 @@ private fun DrawScope.drawCockpitOverlay(
         }
     }
 
-    // Dashboard hood
+    // Contoured 3D Dashboard hood
     drawRect(
-        brush = Brush.verticalGradient(listOf(Color(0xFF1C2430), Color(0xFF0C1016)), h * 0.72f, h),
-        topLeft = Offset(0f, h * 0.72f),
-        size = Size(w, h * 0.28f)
+        brush = Brush.verticalGradient(listOf(Color(0xFF232C3A), Color(0xFF0A0E14)), h * 0.70f, h),
+        topLeft = Offset(0f, h * 0.70f),
+        size = Size(w, h * 0.30f)
     )
-    drawRect(Color(0xFFFF9933), Offset(0f, h * 0.72f), Size(w, 4f))
+    drawRect(Color(0xFFFF9933), Offset(0f, h * 0.70f), Size(w, 4f))
+
+    // Small brass dashboard idol silhouette
+    val idolX = w * 0.26f
+    drawRoundRect(Color(0xFF3E2723), Offset(idolX - 18f, h * 0.68f), Size(36f, 10f), CornerRadius(3f, 3f))
+    drawCircle(Color(0xFFF2B705), 11f, Offset(idolX, h * 0.655f))
+    drawCircle(Color(0xFFFFB300), 6f, Offset(idolX, h * 0.630f))
+
+    // Analog Speedometer & RPM Gauges
+    val gaugeR = (h * 0.095f).coerceIn(32f, 52f)
+    val gaugeY = h * 0.855f
+    drawAnalogGauge(
+        cx = w * 0.34f,
+        cy = gaugeY,
+        r = gaugeR,
+        fraction = (speedKmh / topSpeedKmh.coerceAtLeast(40f)).coerceIn(0f, 1f),
+        valueText = "$speedKmh",
+        label = "KM/H",
+        accent = Color(0xFFFF9933)
+    )
+    drawAnalogGauge(
+        cx = w * 0.66f,
+        cy = gaugeY,
+        r = gaugeR,
+        fraction = rpmFraction.coerceIn(0f, 1f),
+        valueText = gearLabel,
+        label = "RPM",
+        accent = Color(0xFF42F5E0)
+    )
+
+    // Blinking green dashboard indicator arrows + high beam icon
+    val arrowY = h * 0.745f
+    val leftArrowCol = if (leftInd) Color(0xFF00E676) else Color(0xFF1F332B)
+    val rightArrowCol = if (rightInd) Color(0xFF00E676) else Color(0xFF1F332B)
+    val leftArr = Path().apply {
+        moveTo(w * 0.42f, arrowY)
+        lineTo(w * 0.435f, arrowY - 9f)
+        lineTo(w * 0.435f, arrowY + 9f)
+        close()
+    }
+    val rightArr = Path().apply {
+        moveTo(w * 0.58f, arrowY)
+        lineTo(w * 0.565f, arrowY - 9f)
+        lineTo(w * 0.565f, arrowY + 9f)
+        close()
+    }
+    drawPath(leftArr, leftArrowCol)
+    drawPath(rightArr, rightArrowCol)
+    if (highBeam) {
+        drawCircle(Color(0xFF2979FF), 7f, Offset(w * 0.50f, arrowY))
+    }
 
     sharedTextPaint.color = android.graphics.Color.rgb(242, 183, 5)
-    sharedTextPaint.textSize = 16f
+    sharedTextPaint.textSize = 14f
     drawContext.canvas.nativeCanvas.drawText(
         "$vehicleName  •  $routeTitle",
         w / 2f,
-        h * 0.76f,
+        h * 0.795f,
         sharedTextPaint
     )
 
-    // Animated steering wheel on right (Indian RHD!)
+    // Animated steering wheel (Indian RHD)
     val wheelX = w * 0.50f
-    val wheelY = h * 0.92f
-    val wheelR = (w * 0.14f).coerceIn(60f, 115f)
-    drawCircle(Color(0xFF202833), wheelR, Offset(wheelX, wheelY), style = Stroke(width = 18f))
+    val wheelY = h * 0.94f
+    val wheelR = (w * 0.12f).coerceIn(54f, 102f)
+    drawCircle(Color(0xFF1F2733), wheelR, Offset(wheelX, wheelY), style = Stroke(width = 16f))
     val rad = steeringAngle * (PI.toFloat() / 180f)
-    drawLine(Color(0xFF2E3A4A), Offset(wheelX, wheelY), Offset(wheelX + cos(rad) * wheelR, wheelY + sin(rad) * wheelR), strokeWidth = 10f)
-    drawLine(Color(0xFF2E3A4A), Offset(wheelX, wheelY), Offset(wheelX - cos(rad) * wheelR, wheelY - sin(rad) * wheelR), strokeWidth = 10f)
-    drawCircle(Color(0xFFFF9933), 18f, Offset(wheelX, wheelY))
+    drawLine(Color(0xFF2E3A4A), Offset(wheelX, wheelY), Offset(wheelX + cos(rad) * wheelR, wheelY + sin(rad) * wheelR), strokeWidth = 9f)
+    drawLine(Color(0xFF2E3A4A), Offset(wheelX, wheelY), Offset(wheelX - cos(rad) * wheelR, wheelY - sin(rad) * wheelR), strokeWidth = 9f)
+    drawCircle(Color(0xFFFF9933), 16f, Offset(wheelX, wheelY))
+}
+
+private fun DrawScope.drawAnalogGauge(
+    cx: Float,
+    cy: Float,
+    r: Float,
+    fraction: Float,
+    valueText: String,
+    label: String,
+    accent: Color
+) {
+    drawCircle(Color(0xFF0A0F17), r, Offset(cx, cy))
+    drawCircle(accent.copy(alpha = 0.75f), r, Offset(cx, cy), style = Stroke(width = 3f))
+    val startRad = 135f * (PI.toFloat() / 180f)
+    val sweepRad = 270f * (PI.toFloat() / 180f)
+    val needleRad = startRad + sweepRad * fraction
+    // Tick marks
+    for (t in 0..8) {
+        val a = startRad + sweepRad * (t / 8f)
+        drawLine(
+            color = if (t >= 7) Color(0xFFFF5252) else Color.White.copy(alpha = 0.65f),
+            start = Offset(cx + cos(a) * (r * 0.72f), cy + sin(a) * (r * 0.72f)),
+            end = Offset(cx + cos(a) * (r * 0.90f), cy + sin(a) * (r * 0.90f)),
+            strokeWidth = 2f
+        )
+    }
+    // Needle
+    drawLine(
+        color = Color(0xFFFF3D00),
+        start = Offset(cx, cy),
+        end = Offset(cx + cos(needleRad) * (r * 0.76f), cy + sin(needleRad) * (r * 0.76f)),
+        strokeWidth = 3.5f
+    )
+    drawCircle(Color.White, 4f, Offset(cx, cy))
+    sharedTextPaint.color = android.graphics.Color.WHITE
+    sharedTextPaint.textSize = (r * 0.36f).coerceAtLeast(10f)
+    drawContext.canvas.nativeCanvas.drawText(valueText, cx, cy + r * 0.56f, sharedTextPaint)
+    sharedTextPaint.color = android.graphics.Color.LTGRAY
+    sharedTextPaint.textSize = (r * 0.22f).coerceAtLeast(8f)
+    drawContext.canvas.nativeCanvas.drawText(label, cx, cy - r * 0.28f, sharedTextPaint)
+}
+
+private fun DrawScope.drawRearViewMirror(
+    x: Float,
+    y: Float,
+    mw: Float,
+    mh: Float,
+    isLeft: Boolean,
+    rearTraffic: List<TrafficVehicle>,
+    playerZ: Float,
+    nightFactor: Float
+) {
+    // Mirror housing + chrome trim
+    drawRoundRect(Color(0xFF0A0F15), Offset(x - 4f, y - 4f), Size(mw + 8f, mh + 8f), CornerRadius(12f, 12f))
+    drawRoundRect(Color(0xFF455A64), Offset(x - 4f, y - 4f), Size(mw + 8f, mh + 8f), CornerRadius(12f, 12f), style = Stroke(width = 2f))
+
+    clipRect(left = x, top = y, right = x + mw, bottom = y + mh) {
+        // Sky inside mirror
+        drawRect(
+            color = lerp(Color(0xFF5D9AC4), Color(0xFF0C1526), nightFactor * 0.85f),
+            topLeft = Offset(x, y),
+            size = Size(mw, mh * 0.45f)
+        )
+        // Road asphalt strip inside mirror
+        drawRect(
+            color = lerp(Color(0xFF39424B), Color(0xFF10161F), nightFactor * 0.7f),
+            topLeft = Offset(x, y + mh * 0.45f),
+            size = Size(mw, mh * 0.55f)
+        )
+        val laneFilter: (Float) -> Boolean = if (isLeft) ({ it <= 0.15f }) else ({ it >= -0.15f })
+        for (tv in rearTraffic.filter { laneFilter(it.laneOffset) }.take(3)) {
+            val dist = abs(playerZ - tv.zMeters).coerceIn(4f, 95f)
+            val norm = 1f - (dist / 95f)
+            val vy = y + mh * (0.48f + norm * 0.42f)
+            val vx = x + mw * (0.5f + tv.laneOffset * 0.25f)
+            val vw = (10f + norm * 24f)
+            val vh = (8f + norm * 20f)
+            drawRoundRect(tv.bodyColor, Offset(vx - vw / 2f, vy - vh), Size(vw, vh), CornerRadius(3f, 3f))
+            // Miniature approaching headlights!
+            drawCircle(Color(0xFFFFF59D), (2f + norm * 2.5f), Offset(vx - vw * 0.30f, vy - vh * 0.35f))
+            drawCircle(Color(0xFFFFF59D), (2f + norm * 2.5f), Offset(vx + vw * 0.30f, vy - vh * 0.35f))
+        }
+    }
 }

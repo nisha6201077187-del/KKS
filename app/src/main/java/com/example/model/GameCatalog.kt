@@ -158,6 +158,38 @@ object GameCatalog {
             sideLabel = "KARAN SINGH"
         ),
         VehicleSpec(
+            id = "bus_volvo_karan",
+            name = "Karan Volvo B11R",
+            kind = VehicleKind.BUS,
+            subtitle = "HD multi-axle highway king AC sleeper",
+            priceCoins = 5200L,
+            topSpeedKmh = 166f,
+            accelRate = 31f,
+            brakeRate = 50f,
+            handling = 1.24f,
+            capacity = 62,
+            primaryColor = Color(0xFF1B3A5C),
+            secondaryColor = Color(0xFF0C1724),
+            accentColor = Color(0xFFFFB703),
+            sideLabel = "KARAN SINGH"
+        ),
+        VehicleSpec(
+            id = "bus_state_express",
+            name = "Bharat State Express",
+            kind = VehicleKind.BUS,
+            subtitle = "Classic red-gold interstate deluxe",
+            priceCoins = 900L,
+            topSpeedKmh = 128f,
+            accelRate = 23f,
+            brakeRate = 40f,
+            handling = 1.08f,
+            capacity = 48,
+            primaryColor = Color(0xFFB71C1C),
+            secondaryColor = Color(0xFFF5F2E9),
+            accentColor = Color(0xFFFFC107),
+            sideLabel = "KARAN SINGH"
+        ),
+        VehicleSpec(
             id = "car_karan",
             name = "Karan Cruiser SUV",
             kind = VehicleKind.CAR,
@@ -174,6 +206,22 @@ object GameCatalog {
             sideLabel = "KARAN"
         ),
         VehicleSpec(
+            id = "car_karan_safari",
+            name = "Karan Safari 4x4",
+            kind = VehicleKind.CAR,
+            subtitle = "Turbo overland SUV for ghats & snow",
+            priceCoins = 1800L,
+            topSpeedKmh = 182f,
+            accelRate = 38f,
+            brakeRate = 54f,
+            handling = 1.42f,
+            capacity = 7,
+            primaryColor = Color(0xFFD84315),
+            secondaryColor = Color(0xFF212121),
+            accentColor = Color(0xFFFFE082),
+            sideLabel = "KARAN"
+        ),
+        VehicleSpec(
             id = "tractor_kisan",
             name = "Kisan Shakti Tractor",
             kind = VehicleKind.TRACTOR,
@@ -187,6 +235,22 @@ object GameCatalog {
             primaryColor = Color(0xFF2E7D32),
             secondaryColor = Color(0xFFD32F2F),
             accentColor = Color(0xFFF2B705),
+            sideLabel = "KARAN"
+        ),
+        VehicleSpec(
+            id = "tractor_punjab",
+            name = "Punjab Sher 4WD",
+            kind = VehicleKind.TRACTOR,
+            subtitle = "High-torque highway hauler with DJ trolley",
+            priceCoins = 1400L,
+            topSpeedKmh = 92f,
+            accelRate = 24f,
+            brakeRate = 38f,
+            handling = 1.02f,
+            capacity = 18,
+            primaryColor = Color(0xFF1565C0),
+            secondaryColor = Color(0xFFE65100),
+            accentColor = Color(0xFFFFD54F),
             sideLabel = "KARAN"
         )
     )
