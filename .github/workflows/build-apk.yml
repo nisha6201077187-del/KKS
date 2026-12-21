@@ -19,22 +19,31 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK & Accept Licenses
-        uses: android-actions/setup-android@v3
-
-      - name: Install required Android SDK packages
+      - name: Accept licenses and install Android 37 SDK
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-37.0" > /dev/null 2>&1 || sdkmanager "platforms;android-37" > /dev/null 2>&1 || true
-          sdkmanager --list_installed | head -n 30 || true
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "Using SDK_ROOT=$SDK_ROOT"
+          SDKMGR=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMGR="$(command -v sdkmanager)"
+          else
+            SDKMGR="$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          echo "Using SDKMGR=$SDKMGR"
+          yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          "$SDKMGR" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
+            "$SDKMGR" --channel=1 "platforms;android-37.0" "build-tools;37.0.0" || \
+            "$SDKMGR" --channel=3 "platforms;android-37.0" "build-tools;37.0.0" || true
+          ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
 
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
 
-      - name: Prepare debug keystore & env
+      - name: Prepare debug keystore and env
         run: |
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
@@ -45,8 +54,6 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           [ -f .env ] || touch .env
-          echo "Checking Firebase config:"
-          ls -la app/google-services.json app/src/main/res/values/firebase_applet_config.xml || true
 
       - name: Build Debug APK
         run: |
@@ -58,15 +65,14 @@ jobs:
             gradle :app:assembleDebug --no-daemon --no-configuration-cache --console=plain 2>&1 | tee gradle-build.log
           fi
 
-      - name: Print error summary on failure
+      - name: Show exact error if failed
         if: failure()
         run: |
-          echo "=== EXACT ERROR SUMMARY ==="
-          grep -nE "FAILURE:|What went wrong:|e: |ERROR:|Could not find|Unresolved reference|not found|requires" gradle-build.log | tail -n 40 || tail -n 60 gradle-build.log
+          echo "=== EXACT ERROR ==="
+          grep -nE "FAILURE:|What went wrong:|e: |ERROR:|Could not find|Unresolved reference|not found|requires|Exception" gradle-build.log | tail -n 35 || tail -n 50 gradle-build.log
 
       - name: Rename APK to KKS.apk
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk KKS.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk KKS.apk
 
       - name: Upload KKS APK artifact
         uses: actions/upload-artifact@v4
