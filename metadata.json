@@ -1,0 +1,6 @@
+{
+  "name": "KKS",
+  "description": "All-India bus simulator with state routes, dynamic weather, custom horns, decorations, local music player, traffic AI, and multiplayer convoys.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

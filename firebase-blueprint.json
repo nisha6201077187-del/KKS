@@ -1,0 +1,121 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile, driver avatar, coins, mileage, and vehicle customization for Bharat Yatra.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the player." },
+        "displayName": { "type": "string", "description": "Driver display name." },
+        "driverAvatar": { "type": "string", "enum": ["boy", "girl"], "description": "Selected Indian driver avatar." },
+        "coins": { "type": "integer", "description": "Earned rupees/coins balance." },
+        "totalKm": { "type": "integer", "description": "Cumulative kilometers driven." },
+        "passengersServed": { "type": "integer", "description": "Total passengers picked up and dropped off." },
+        "selectedVehicleId": { "type": "string", "description": "Currently selected bus, car, or tractor ID." },
+        "selectedHorn": {
+          "type": "string",
+          "enum": ["AIR_HORN", "MUSICAL_FOLK", "PRESSURE_BASS", "TRAIN_CHIME", "BULB_CLASSIC"],
+          "description": "Selected custom horn tone."
+        },
+        "lightsEnabled": { "type": "array", "description": "Enabled bus lighting accessory IDs (max 10)." },
+        "decorEnabled": { "type": "array", "description": "Enabled bus decoration accessory IDs (max 10)." },
+        "unlockedVehicleIds": { "type": "array", "description": "Unlocked fleet vehicle IDs (max 12)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "driverAvatar",
+        "coins",
+        "totalKm",
+        "passengersServed",
+        "selectedVehicleId",
+        "selectedHorn",
+        "lightsEnabled",
+        "decorEnabled",
+        "unlockedVehicleIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConvoyRoom": {
+      "title": "ConvoyRoom",
+      "description": "Shared multiplayer convoy lobby on an Indian state route.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string", "description": "UID of the convoy creator." },
+        "hostName": { "type": "string", "description": "Display name of the host driver." },
+        "roomCode": { "type": "string", "description": "Short uppercase convoy code." },
+        "routeCode": { "type": "string", "description": "Indian state/UT route code (e.g. HP, RJ, KL)." },
+        "weatherMode": { "type": "string", "enum": ["AUTO", "CLEAR", "RAIN", "SNOW", "FOG"] },
+        "timeMode": { "type": "string", "enum": ["AUTO", "DAY", "SUNSET", "NIGHT"] },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "memberUids": { "type": "array", "description": "UIDs currently in the convoy (1 to 8)." },
+        "maxPlayers": { "type": "integer", "description": "Maximum allowed drivers (2 to 8)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "hostUid",
+        "hostName",
+        "roomCode",
+        "routeCode",
+        "weatherMode",
+        "timeMode",
+        "status",
+        "memberUids",
+        "maxPlayers",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConvoyPosition": {
+      "title": "ConvoyPosition",
+      "description": "Real-time vehicle telemetry synced inside an active multiplayer convoy.",
+      "type": "object",
+      "properties": {
+        "playerId": { "type": "string", "description": "UID of the driver owning this telemetry doc." },
+        "displayName": { "type": "string", "description": "Driver display name." },
+        "driverAvatar": { "type": "string", "enum": ["boy", "girl"] },
+        "vehicleId": { "type": "string", "description": "Vehicle model ID." },
+        "routeCode": { "type": "string", "description": "Active route code." },
+        "distanceMeters": { "type": "number", "description": "Distance along the route in meters." },
+        "lanePosition": { "type": "number", "description": "Normalized lateral offset (-1.5 to 1.5)." },
+        "speedKmh": { "type": "number", "description": "Current speed in km/h." },
+        "honking": { "type": "boolean", "description": "Whether the player horn is currently sounding." },
+        "lightsOn": { "type": "boolean", "description": "Whether headlights/lights are enabled." },
+        "memberUids": { "type": "array", "description": "Denormalized convoy member UIDs for zero-cost list rule checks." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "playerId",
+        "displayName",
+        "driverAvatar",
+        "vehicleId",
+        "routeCode",
+        "distanceMeters",
+        "lanePosition",
+        "speedKmh",
+        "honking",
+        "lightsOn",
+        "memberUids",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user driver profile, earnings, garage unlocks, and customization."
+    },
+    "/convoys/{convoyId}": {
+      "schema": { "$ref": "#/entities/ConvoyRoom" },
+      "description": "Multiplayer convoy rooms across Indian state routes."
+    },
+    "/convoys/{convoyId}/positions/{playerId}": {
+      "schema": { "$ref": "#/entities/ConvoyPosition" },
+      "description": "Live multiplayer telemetry for drivers in a convoy."
+    }
+  }
+}

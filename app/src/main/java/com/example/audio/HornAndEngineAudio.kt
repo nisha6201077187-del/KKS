@@ -1,0 +1,208 @@
+package com.example.audio
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import com.example.model.HornType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.sin
+
+class HornAndEngineAudio {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var hornJob: Job? = null
+    private val sampleRate = 22050
+
+    fun playHorn(hornType: HornType) {
+        if (hornJob?.isActive == true) return
+        hornJob = scope.launch {
+            val pcm = synthesizeHorn(hornType)
+            writeOneShot(pcm, volume = 0.72f)
+        }
+    }
+
+    fun playDoorChime() {
+        scope.launch {
+            val pcm = synthesizeChime(doubleArrayOf(587.33, 783.99), 0.14)
+            writeOneShot(pcm, volume = 0.45f)
+        }
+    }
+
+    fun playBoardingCoin() {
+        scope.launch {
+            val pcm = synthesizeChime(doubleArrayOf(880.0, 1174.66, 1567.98), 0.09)
+            writeOneShot(pcm, volume = 0.40f)
+        }
+    }
+
+    fun playBump() {
+        scope.launch {
+            val count = (sampleRate * 0.18).toInt()
+            val buf = ShortArray(count)
+            for (i in 0 until count) {
+                val t = i.toDouble() / sampleRate
+                val env = (1.0 - i.toDouble() / count).let { it * it }
+                val freq = 110.0 - 70.0 * (i.toDouble() / count)
+                val v = (sin(2.0 * PI * freq * t) * 0.8 + sin(2.0 * PI * 42.0 * t) * 0.4) * env
+                buf[i] = (v.coerceIn(-1.0, 1.0) * 26000).toInt().toShort()
+            }
+            writeOneShot(buf, volume = 0.65f)
+        }
+    }
+
+    private fun synthesizeHorn(hornType: HornType): ShortArray {
+        return when (hornType) {
+            HornType.AIR_HORN -> {
+                val duration = 0.68
+                val n = (sampleRate * duration).toInt()
+                ShortArray(n) { i ->
+                    val t = i.toDouble() / sampleRate
+                    val env = envelope(i, n, attackMs = 25, releaseMs = 90)
+                    val s = (richTone(t, 415.0) * 0.52 + richTone(t, 523.25) * 0.48) * env
+                    (s.coerceIn(-1.0, 1.0) * 26000).toInt().toShort()
+                }
+            }
+            HornType.MUSICAL_FOLK -> {
+                // Iconic upbeat Indian highway multi-tone horn melody
+                val notes = listOf(
+                    523.25 to 0.12,
+                    587.33 to 0.12,
+                    659.25 to 0.13,
+                    587.33 to 0.11,
+                    783.99 to 0.22,
+                    659.25 to 0.20
+                )
+                synthesizeSequence(notes)
+            }
+            HornType.PRESSURE_BASS -> {
+                val duration = 0.72
+                val n = (sampleRate * duration).toInt()
+                ShortArray(n) { i ->
+                    val t = i.toDouble() / sampleRate
+                    val env = envelope(i, n, attackMs = 30, releaseMs = 110)
+                    val s = (richTone(t, 165.0) * 0.55 + richTone(t, 207.65) * 0.45 +
+                        sin(2.0 * PI * 82.4 * t) * 0.35) * env
+                    (s.coerceIn(-1.0, 1.0) * 28000).toInt().toShort()
+                }
+            }
+            HornType.TRAIN_CHIME -> {
+                val duration = 0.85
+                val n = (sampleRate * duration).toInt()
+                ShortArray(n) { i ->
+                    val t = i.toDouble() / sampleRate
+                    val env = envelope(i, n, attackMs = 45, releaseMs = 160)
+                    val s = (richTone(t, 311.13) * 0.36 +
+                        richTone(t, 392.00) * 0.34 +
+                        richTone(t, 466.16) * 0.30) * env
+                    (s.coerceIn(-1.0, 1.0) * 25000).toInt().toShort()
+                }
+            }
+            HornType.BULB_CLASSIC -> {
+                val notes = listOf(330.0 to 0.14, 0.0 to 0.07, 330.0 to 0.18)
+                synthesizeSequence(notes)
+            }
+        }
+    }
+
+    private fun synthesizeSequence(notes: List<Pair<Double, Double>>): ShortArray {
+        val total = notes.sumOf { (sampleRate * it.second).toInt() }
+        val out = ShortArray(total)
+        var cursor = 0
+        for ((freq, dur) in notes) {
+            val count = (sampleRate * dur).toInt()
+            for (i in 0 until count) {
+                if (cursor >= out.size) break
+                if (freq <= 0.0) {
+                    out[cursor++] = 0
+                } else {
+                    val t = i.toDouble() / sampleRate
+                    val env = envelope(i, count, attackMs = 12, releaseMs = 30)
+                    val v = richTone(t, freq) * env
+                    out[cursor++] = (v.coerceIn(-1.0, 1.0) * 24000).toInt().toShort()
+                }
+            }
+        }
+        return out
+    }
+
+    private fun synthesizeChime(freqs: DoubleArray, noteSec: Double): ShortArray {
+        val notes = freqs.map { it to noteSec }
+        val total = notes.sumOf { (sampleRate * it.second).toInt() }
+        val out = ShortArray(total)
+        var cursor = 0
+        for ((freq, dur) in notes) {
+            val count = (sampleRate * dur).toInt()
+            for (i in 0 until count) {
+                if (cursor >= out.size) break
+                val t = i.toDouble() / sampleRate
+                val env = (1.0 - i.toDouble() / count) * envelope(i, count, attackMs = 8, releaseMs = 20)
+                val v = (sin(2.0 * PI * freq * t) * 0.75 + sin(4.0 * PI * freq * t) * 0.25) * env
+                out[cursor++] = (v.coerceIn(-1.0, 1.0) * 22000).toInt().toShort()
+            }
+        }
+        return out
+    }
+
+    private fun richTone(t: Double, freq: Double): Double {
+        val w = 2.0 * PI * freq * t
+        return sin(w) * 0.62 + sin(2.0 * w) * 0.26 + sin(3.0 * w) * 0.14
+    }
+
+    private fun envelope(index: Int, total: Int, attackMs: Int, releaseMs: Int): Double {
+        val attackSamples = (sampleRate * attackMs / 1000).coerceAtLeast(1)
+        val releaseSamples = (sampleRate * releaseMs / 1000).coerceAtLeast(1)
+        return when {
+            index < attackSamples -> index.toDouble() / attackSamples
+            index > total - releaseSamples -> ((total - index).toDouble() / releaseSamples).coerceAtLeast(0.0)
+            else -> 1.0
+        }
+    }
+
+    private fun writeOneShot(pcm: ShortArray, volume: Float) {
+        if (pcm.isEmpty()) return
+        try {
+            val bytes = pcm.size * 2
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(bytes)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.setVolume(volume.coerceIn(0f, 1f))
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            val sleepMs = (pcm.size * 1000L / sampleRate) + 80L
+            val start = System.currentTimeMillis()
+            while (scope.isActive && System.currentTimeMillis() - start < sleepMs) {
+                Thread.sleep(25L)
+            }
+            track.stop()
+            track.release()
+        } catch (_: Exception) {
+            // AudioTrack may be unavailable in headless environments
+        }
+    }
+
+    fun release() {
+        hornJob?.cancel()
+        scope.cancel()
+    }
+}

@@ -1,0 +1,211 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedStringList(lst, maxLen) {
+      return lst is list &&
+             lst.size() <= maxLen &&
+             (lst.size() == 0 || (lst[0] is string && lst[0].size() <= 64));
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             data.driverAvatar in ['boy', 'girl'] &&
+             data.coins is int && data.coins >= 0 && data.coins <= 10000000 &&
+             data.totalKm is int && data.totalKm >= 0 && data.totalKm <= 1000000 &&
+             data.passengersServed is int && data.passengersServed >= 0 && data.passengersServed <= 1000000 &&
+             data.selectedVehicleId is string && data.selectedVehicleId.size() >= 1 && data.selectedVehicleId.size() <= 40 &&
+             data.selectedHorn in ['AIR_HORN', 'MUSICAL_FOLK', 'PRESSURE_BASS', 'TRAIN_CHIME', 'BULB_CLASSIC'] &&
+             isBoundedStringList(data.lightsEnabled, 10) &&
+             isBoundedStringList(data.decorEnabled, 10) &&
+             isBoundedStringList(data.unlockedVehicleIds, 12) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidConvoy(data) {
+      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50 &&
+             data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
+             data.roomCode.matches('^[A-Z0-9]+$') &&
+             data.routeCode is string && data.routeCode.size() >= 2 && data.routeCode.size() <= 12 &&
+             data.weatherMode in ['AUTO', 'CLEAR', 'RAIN', 'SNOW', 'FOG'] &&
+             data.timeMode in ['AUTO', 'DAY', 'SUNSET', 'NIGHT'] &&
+             data.status in ['open', 'closed'] &&
+             data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 8 &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= data.maxPlayers &&
+             data.memberUids[0] is string && data.memberUids[0].size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidJoinOrLeave(existingData, incomingData) {
+      return existingData.status == 'open' &&
+             incomingData.diff(existingData).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+             incomingData.hostUid == existingData.hostUid &&
+             incomingData.memberUids.size() <= existingData.maxPlayers &&
+             (
+               (request.auth.uid in incomingData.memberUids &&
+                incomingData.memberUids.hasAll(existingData.memberUids) &&
+                incomingData.memberUids.size() == existingData.memberUids.size() + 1) ||
+               (!(request.auth.uid in incomingData.memberUids) &&
+                existingData.memberUids.hasAll(incomingData.memberUids) &&
+                existingData.memberUids.size() == incomingData.memberUids.size() + 1)
+             );
+    }
+
+    function isValidPosition(data) {
+      return data.playerId is string && data.playerId.size() >= 1 && data.playerId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             data.driverAvatar in ['boy', 'girl'] &&
+             data.vehicleId is string && data.vehicleId.size() >= 1 && data.vehicleId.size() <= 40 &&
+             data.routeCode is string && data.routeCode.size() >= 2 && data.routeCode.size() <= 12 &&
+             data.distanceMeters is number && data.distanceMeters >= 0 && data.distanceMeters <= 1000000 &&
+             data.lanePosition is number && data.lanePosition >= -1.5 && data.lanePosition <= 1.5 &&
+             data.speedKmh is number && data.speedKmh >= 0 && data.speedKmh <= 260 &&
+             data.honking is bool &&
+             data.lightsOn is bool &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 8 &&
+             data.memberUids[0] is string && data.memberUids[0].size() <= 128 &&
+             data.playerId in data.memberUids &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'driverAvatar', 'coins', 'totalKm',
+                         'passengersServed', 'selectedVehicleId', 'selectedHorn',
+                         'lightsEnabled', 'decorEnabled', 'unlockedVehicleIds',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'driverAvatar', 'coins', 'totalKm',
+                         'passengersServed', 'selectedVehicleId', 'selectedHorn',
+                         'lightsEnabled', 'decorEnabled', 'unlockedVehicleIds',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'driverAvatar', 'coins', 'totalKm',
+                         'passengersServed', 'selectedVehicleId', 'selectedHorn',
+                         'lightsEnabled', 'decorEnabled', 'unlockedVehicleIds',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    match /convoys/{convoyId} {
+      allow get: if isSignedIn() && isValidId(convoyId) &&
+                    (existing().status == 'open' || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() && resource.data.status == 'open';
+
+      allow create: if isSignedIn() &&
+                       isValidId(convoyId) &&
+                       incoming().hostUid == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().status == 'open' &&
+                       incoming().keys().hasAll([
+                         'hostUid', 'hostName', 'roomCode', 'routeCode',
+                         'weatherMode', 'timeMode', 'status', 'memberUids',
+                         'maxPlayers', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'hostUid', 'hostName', 'roomCode', 'routeCode',
+                         'weatherMode', 'timeMode', 'status', 'memberUids',
+                         'maxPlayers', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidConvoy(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(convoyId) &&
+                       isValidConvoy(incoming()) &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       existing().status != 'closed' &&
+                       (
+                         (request.auth.uid == existing().hostUid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'routeCode', 'weatherMode', 'timeMode', 'status', 'memberUids', 'updatedAt'
+                          ])) ||
+                         isValidJoinOrLeave(existing(), incoming())
+                       );
+
+      allow delete: if isSignedIn() && isValidId(convoyId) && existing().hostUid == request.auth.uid;
+
+      match /positions/{playerId} {
+        allow get: if isSignedIn() && isValidId(convoyId) && isValidId(playerId) &&
+                      (request.auth.uid == playerId || request.auth.uid in existing().memberUids);
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(convoyId) &&
+                         isValidId(playerId) &&
+                         request.auth.uid == playerId &&
+                         incoming().playerId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'playerId', 'displayName', 'driverAvatar', 'vehicleId',
+                           'routeCode', 'distanceMeters', 'lanePosition', 'speedKmh',
+                           'honking', 'lightsOn', 'memberUids', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'playerId', 'displayName', 'driverAvatar', 'vehicleId',
+                           'routeCode', 'distanceMeters', 'lanePosition', 'speedKmh',
+                           'honking', 'lightsOn', 'memberUids', 'updatedAt'
+                         ]) &&
+                         isValidPosition(incoming()) &&
+                         exists(/databases/$(database)/documents/convoys/$(convoyId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/convoys/$(convoyId)).data.memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(convoyId) &&
+                         isValidId(playerId) &&
+                         isValidPosition(incoming()) &&
+                         request.auth.uid == playerId &&
+                         incoming().playerId == existing().playerId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'driverAvatar', 'vehicleId', 'routeCode',
+                           'distanceMeters', 'lanePosition', 'speedKmh',
+                           'honking', 'lightsOn', 'memberUids', 'updatedAt'
+                         ]);
+
+        allow delete: if isSignedIn() && isValidId(convoyId) && isValidId(playerId) && request.auth.uid == playerId;
+      }
+    }
+  }
+}
