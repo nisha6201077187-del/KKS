@@ -22,8 +22,6 @@ jobs:
       - name: Accept licenses and install Android 37 SDK
         run: |
           SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          echo "Using SDK_ROOT=$SDK_ROOT"
-          SDKMGR=""
           if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
             SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           elif command -v sdkmanager >/dev/null 2>&1; then
@@ -31,19 +29,19 @@ jobs:
           else
             SDKMGR="$(find "$SDK_ROOT" -name sdkmanager -type f 2>/dev/null | head -n 1)"
           fi
-          echo "Using SDKMGR=$SDKMGR"
           yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
           "$SDKMGR" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
             "$SDKMGR" --channel=1 "platforms;android-37.0" "build-tools;37.0.0" || \
             "$SDKMGR" --channel=3 "platforms;android-37.0" "build-tools;37.0.0" || true
-          ls -la "$SDK_ROOT/platforms" "$SDK_ROOT/build-tools"
 
       - name: Setup Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.3.1"
 
-      - name: Prepare debug keystore and env
+      - name: Prepare debug keystore, env and Firebase CI config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -f debug.keystore.base64 ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
@@ -54,6 +52,26 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           [ -f .env ] || touch .env
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+          mkdir -p app/src/main/res/values
+          if [ ! -f app/google-services.json ]; then
+            cat > app/src/main/res/values/ci_google_services_fallback.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="default_web_client_id" translatable="false"></string>
+          </resources>
+          EOF
+          fi
+          if [ ! -f app/src/main/res/values/firebase_applet_config.xml ]; then
+            cat > app/src/main/res/values/firebase_applet_config.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="firestore_database_id" translatable="false"></string>
+          </resources>
+          EOF
+          fi
 
       - name: Build Debug APK
         run: |
