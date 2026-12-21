@@ -141,9 +141,14 @@ fun GarageScreen(
                     .padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(22.dp))
             ) {
+                val garageBackdrop = when (activeVehicle.kind) {
+                    VehicleKind.BUS -> R.drawable.img_hd_rain_bus
+                    VehicleKind.CAR -> R.drawable.img_hd_suv_hero
+                    VehicleKind.TRACTOR -> R.drawable.img_hd_tractor_hero
+                }
                 Image(
-                    painter = painterResource(R.drawable.img_garage_banner),
-                    contentDescription = "Indian depot garage bay",
+                    painter = painterResource(garageBackdrop),
+                    contentDescription = "HD Indian highway depot preview",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )

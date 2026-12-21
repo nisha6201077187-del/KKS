@@ -83,8 +83,8 @@ fun AuthScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(AsphaltVoid)) {
         Image(
-            painter = painterResource(id = R.drawable.img_highway_hero),
-            contentDescription = "Indian highway at golden hour",
+            painter = painterResource(id = R.drawable.img_hd_rain_bus),
+            contentDescription = "HD Indian luxury bus in monsoon rain",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
         )
@@ -141,7 +141,7 @@ fun AuthScreen(
                 }
                 Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "BHARAT YATRA",
+                    text = "KKS • BHARAT YATRA",
                     style = MaterialTheme.typography.displayLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center

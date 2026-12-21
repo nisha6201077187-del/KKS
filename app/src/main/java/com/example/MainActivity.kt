@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,16 +29,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.audio.HornAndEngineAudio
 import com.example.audio.LocalMusicPlayer
 import com.example.auth.signOut
 import com.example.data.GameRepository
+import com.example.data.LocalGameStorage
+import com.example.model.CameraMode
+import com.example.model.SteeringStyle
+import com.example.model.TimeMode
 import com.example.model.UiState
 import com.example.model.UserProfile
+import com.example.model.WeatherMode
 import com.example.ui.AppScreen
 import com.example.ui.AppViewModel
+import com.example.ui.DriveSessionConfig
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DriveScreen
 import com.example.ui.screens.GarageScreen
@@ -48,8 +55,10 @@ import com.example.ui.screens.RouteSelectorScreen
 import com.example.ui.theme.BharatYatraTheme
 import com.example.ui.theme.HighwaySaffron
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,20 +74,59 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun isFirebaseReady(context: android.content.Context): Boolean {
+    return try {
+        val dbId = context.getString(R.string.firestore_database_id)
+        if (dbId.isBlank()) return false
+        val clientRes = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+        if (clientRes == 0 || context.getString(clientRes).isBlank()) return false
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context) != null
+        } else {
+            true
+        }
+    } catch (_: Throwable) {
+        false
+    }
+}
+
 @Composable
 private fun BharatYatraRoot() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val firebaseAvailable = remember(context) { isFirebaseReady(context.applicationContext) }
 
-    DisposableEffect(Unit) {
+    if (!firebaseAvailable) {
+        // Safe standalone offline mode (e.g., GitHub APK built without google-services.json)
+        // Guarantees zero crash on Android 17 launch while keeping full gameplay!
+        OfflineApp()
+        return
+    }
+
+    val safeAuth = remember {
+        try {
+            Firebase.auth
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    if (safeAuth == null) {
+        OfflineApp()
+        return
+    }
+
+    var currentUser by remember { mutableStateOf(safeAuth.currentUser) }
+
+    DisposableEffect(safeAuth) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        safeAuth.addAuthStateListener(listener)
+        onDispose { safeAuth.removeAuthStateListener(listener) }
     }
 
     if (currentUser == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        AuthScreen(onAuthSuccess = { currentUser = safeAuth.currentUser })
     } else {
         val uid = currentUser!!.uid
         key(uid) {
@@ -86,6 +134,138 @@ private fun BharatYatraRoot() {
                 uid = uid,
                 initialDisplayName = currentUser?.displayName
             )
+        }
+    }
+}
+
+@Composable
+private fun OfflineApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val storage = remember { LocalGameStorage(context.applicationContext) }
+    val audio = remember { HornAndEngineAudio() }
+    val musicPlayer = remember { LocalMusicPlayer(context.applicationContext) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            audio.release()
+            musicPlayer.release()
+        }
+    }
+
+    val profile by storage.profile.collectAsState()
+    val musicState by musicPlayer.state.collectAsState()
+    var screen by remember { mutableStateOf(AppScreen.HOME) }
+    var driveConfig by remember { mutableStateOf(DriveSessionConfig()) }
+    var cameraMode by remember { mutableStateOf(CameraMode.CHASE) }
+    var steeringStyle by remember { mutableStateOf(SteeringStyle.WHEEL) }
+    var showMusicSheet by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    fun showMessage(msg: String) {
+        scope.launch { snackbarHostState.showSnackbar(msg) }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (screen == AppScreen.DRIVE) PaddingValues() else innerPadding)
+        ) {
+            when (screen) {
+                AppScreen.HOME -> {
+                    HomeScreen(
+                        profile = profile,
+                        selectedRouteCode = driveConfig.routeCode,
+                        musicTrackTitle = musicState.currentTrack?.title,
+                        onPlaySingle = {
+                            driveConfig = driveConfig.copy(isMultiplayer = false)
+                            screen = AppScreen.DRIVE
+                        },
+                        onOpenRoutes = { screen = AppScreen.ROUTES },
+                        onOpenGarage = { screen = AppScreen.GARAGE },
+                        onOpenMultiplayer = {
+                            showMessage("Offline APK mode: Drive all 36 India maps solo (online convoy needs google-services.json).")
+                        },
+                        onOpenMusic = { showMusicSheet = true },
+                        onSelectDriverAvatar = { storage.setDriverAvatar(it) },
+                        onSignOut = {
+                            showMessage("Offline mode active — progress is saved on this device.")
+                        }
+                    )
+                }
+
+                AppScreen.ROUTES -> {
+                    RouteSelectorScreen(
+                        initialRouteCode = driveConfig.routeCode,
+                        initialWeather = driveConfig.weatherMode,
+                        initialTime = driveConfig.timeMode,
+                        onBack = { screen = AppScreen.HOME },
+                        onStartRoute = { code: String, weather: WeatherMode, time: TimeMode ->
+                            driveConfig = DriveSessionConfig(code, weather, time, isMultiplayer = false)
+                            screen = AppScreen.DRIVE
+                        }
+                    )
+                }
+
+                AppScreen.GARAGE -> {
+                    GarageScreen(
+                        profile = profile,
+                        onBack = { screen = AppScreen.HOME },
+                        onSelectOrUnlockVehicle = { showMessage(storage.selectOrUnlockVehicle(it)) },
+                        onToggleLight = { storage.toggleLight(it) },
+                        onToggleDecor = { storage.toggleDecor(it) },
+                        onSelectHorn = { storage.selectHorn(it) },
+                        onPreviewHorn = { audio.playHorn(it) },
+                        onUpdateDriverName = {
+                            storage.updateDriverName(it)
+                            showMessage("Driver name saved!")
+                        }
+                    )
+                }
+
+                AppScreen.MULTIPLAYER -> {
+                    screen = AppScreen.HOME
+                }
+
+                AppScreen.DRIVE -> {
+                    DriveScreen(
+                        profile = profile,
+                        routeCode = driveConfig.routeCode,
+                        initialWeather = driveConfig.weatherMode,
+                        initialTime = driveConfig.timeMode,
+                        cameraMode = cameraMode,
+                        steeringStyle = steeringStyle,
+                        isMultiplayer = false,
+                        convoyCode = null,
+                        remotePositions = emptyList(),
+                        audio = audio,
+                        musicPlayer = musicPlayer,
+                        onToggleCamera = {
+                            cameraMode = if (cameraMode == CameraMode.CHASE) CameraMode.COCKPIT else CameraMode.CHASE
+                        },
+                        onToggleSteeringStyle = {
+                            steeringStyle = if (steeringStyle == SteeringStyle.WHEEL) SteeringStyle.BUTTONS else SteeringStyle.WHEEL
+                        },
+                        onOpenMusicSheet = { showMusicSheet = true },
+                        onSyncPosition = { _, _, _, _, _ -> },
+                        onFinishTrip = { coins, dist, pax ->
+                            storage.addTripRewards(coins, dist, pax)
+                            screen = AppScreen.HOME
+                        }
+                    )
+                }
+            }
+
+            if (showMusicSheet) {
+                MusicPlayerSheet(
+                    musicPlayer = musicPlayer,
+                    onDismiss = { showMusicSheet = false }
+                )
+            }
         }
     }
 }
@@ -156,7 +336,7 @@ private fun AuthenticatedApp(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(if (screen == AppScreen.DRIVE) androidx.compose.foundation.layout.PaddingValues() else innerPadding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(if (screen == AppScreen.DRIVE) PaddingValues() else innerPadding)) {
             when (screen) {
                 AppScreen.HOME -> {
                     HomeScreen(

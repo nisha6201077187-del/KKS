@@ -58,6 +58,7 @@ import com.example.R
 import com.example.engine.drawPlayerVehicleChase
 import com.example.model.GameCatalog
 import com.example.model.UserProfile
+import com.example.model.VehicleKind
 import com.example.ui.theme.AsphaltCard
 import com.example.ui.theme.AsphaltElevated
 import com.example.ui.theme.BrassGold
@@ -105,7 +106,7 @@ fun HomeScreen(
             ) {
                 Column {
                     Text(
-                        text = "BHARAT YATRA",
+                        text = "KKS • BHARAT YATRA",
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -154,9 +155,14 @@ fun HomeScreen(
                     .clip(RoundedCornerShape(24.dp))
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
             ) {
+                val heroRes = when (vehicle.kind) {
+                    VehicleKind.BUS -> R.drawable.img_hd_rain_bus
+                    VehicleKind.CAR -> R.drawable.img_hd_suv_hero
+                    VehicleKind.TRACTOR -> R.drawable.img_hd_tractor_hero
+                }
                 Image(
-                    painter = painterResource(R.drawable.img_highway_hero),
-                    contentDescription = "Indian highway backdrop",
+                    painter = painterResource(heroRes),
+                    contentDescription = "HD Indian highway showcase",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
