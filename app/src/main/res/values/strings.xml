@@ -1,3 +1,11 @@
 <resources>
     <string name="app_name">KKS</string>
+    <string name="brand_header">KKS</string>
+    <string name="venue_name">KKS</string>
+    <string name="developer_credit">Developer: Karan K Singh</string>
+    <string name="search_hint">Search dish, code (e.g. 2 nb) or speak…</string>
+    <string name="voice_search_cd">Voice search</string>
+    <string name="clear_search_cd">Clear search</string>
+    <string name="extra_item_button">Extra Item</string>
+    <string name="tax_note">5% GST &amp; 5% Service Charge (optional) applicable</string>
 </resources>

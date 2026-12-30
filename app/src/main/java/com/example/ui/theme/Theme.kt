@@ -1,75 +1,70 @@
 package com.example.ui.theme
 
+import android.app.Activity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 
-private val DarkHighwayScheme = darkColorScheme(
-    primary = HighwaySaffron,
-    onPrimary = Color(0xFF1F1100),
-    primaryContainer = HighwaySaffronContainer,
-    onPrimaryContainer = Color(0xFFFFDCB3),
-    secondary = PeacockTeal,
-    onSecondary = Color(0xFF00211F),
-    secondaryContainer = PeacockTealContainer,
-    onSecondaryContainer = Color(0xFF9DF0E6),
-    tertiary = BrassGold,
-    onTertiary = Color(0xFF231A00),
-    background = AsphaltVoid,
-    onBackground = ChalkWhite,
-    surface = AsphaltSurface,
-    onSurface = ChalkWhite,
-    surfaceVariant = AsphaltCard,
-    onSurfaceVariant = MistGray,
-    outline = AsphaltBorder,
-    error = SindoorRed,
-    onError = Color.White
+private val KksDarkColorScheme = darkColorScheme(
+    primary = ChampagneGold,
+    onPrimary = Color(0xFF1A140A),
+    primaryContainer = GoldContainer,
+    onPrimaryContainer = ChampagneGoldBright,
+    secondary = WarmAmber,
+    onSecondary = Color(0xFF1F140A),
+    secondaryContainer = CardHighest,
+    onSecondaryContainer = IvoryText,
+    tertiary = MocktailTeal,
+    onTertiary = Color(0xFF06201D),
+    background = ObsidianBg,
+    onBackground = IvoryText,
+    surface = CharcoalSurface,
+    onSurface = IvoryText,
+    surfaceVariant = CardElevated,
+    onSurfaceVariant = MutedSlate,
+    outline = BorderSubtle,
+    outlineVariant = Color(0xFF232730),
+    error = DangerRed,
+    onError = Color(0xFF2B0A0C),
+    errorContainer = DangerContainer,
+    onErrorContainer = Color(0xFFFCA5A5)
 )
 
-private val LightHighwayScheme = lightColorScheme(
-    primary = HighwaySaffronDark,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFFFE5C7),
-    onPrimaryContainer = Color(0xFF3A1E00),
-    secondary = PeacockTealDeep,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCCF2EE),
-    onSecondaryContainer = Color(0xFF002A28),
-    tertiary = BrassGold,
-    onTertiary = Color(0xFF231A00),
-    background = DaylightSurface,
-    onBackground = DaylightInk,
-    surface = DaylightCard,
-    onSurface = DaylightInk,
-    surfaceVariant = Color(0xFFEDE6DC),
-    onSurfaceVariant = DaylightMuted,
-    outline = Color(0xFFD1C6B8),
-    error = SindoorRed,
-    onError = Color.White
-)
-
-val HighwayShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+private val KksShapes = Shapes(
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable
-fun BharatYatraTheme(
-    darkTheme: Boolean = true,
-    content: @Composable () -> Unit
-) {
+fun KksTheme(content: @Composable () -> Unit) {
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            @Suppress("DEPRECATION")
+            window.statusBarColor = Color.Transparent.toArgb()
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = Color.Transparent.toArgb()
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+    }
+
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkHighwayScheme else LightHighwayScheme,
-        typography = Typography,
-        shapes = HighwayShapes,
+        colorScheme = KksDarkColorScheme,
+        typography = AppTypography,
+        shapes = KksShapes,
         content = content
     )
 }

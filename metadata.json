@@ -1,6 +1,6 @@
 {
   "name": "KKS",
-  "description": "All-India bus simulator with state routes, dynamic weather, custom horns, decorations, local music player, traffic AI, and multiplayer convoys.",
+  "description": "KKS fast order-taking, KOT, voice search, and billing app with all 34 tables, full food & bar menu, GST & optional service charge, and instant WhatsApp KOT/bill sharing. Developer: Karan K Singh.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

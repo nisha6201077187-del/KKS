@@ -2,31 +2,35 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Royal Indian Highway Palette
-val HighwaySaffron = Color(0xFFFF9933)
-val HighwaySaffronDark = Color(0xFFCC6E0D)
-val HighwaySaffronContainer = Color(0xFF3E260C)
+// Garrison Lounge × KKS Luxury Dark Slate & Champagne Gold Palette
+val ObsidianBg = Color(0xFF0E0F12)
+val CharcoalSurface = Color(0xFF15171C)
+val CardElevated = Color(0xFF1D2027)
+val CardHighest = Color(0xFF262A33)
+val BorderSubtle = Color(0xFF2E333E)
 
-val PeacockTeal = Color(0xFF14B8A6)
-val PeacockTealDeep = Color(0xFF0E7C7B)
-val PeacockTealContainer = Color(0xFF0B3534)
+val ChampagneGold = Color(0xFFE5B96B)
+val ChampagneGoldBright = Color(0xFFF3CF88)
+val GoldContainer = Color(0xFF332917)
+val WarmAmber = Color(0xFFD49558)
 
-val BrassGold = Color(0xFFF2B705)
-val SindoorRed = Color(0xFFE53935)
-val HighwayEmerald = Color(0xFF10B981)
+val IvoryText = Color(0xFFF5F1E8)
+val MutedSlate = Color(0xFF9EA3AF)
+val DimSlate = Color(0xFF6B7280)
 
-val AsphaltVoid = Color(0xFF0B0F16)
-val AsphaltSurface = Color(0xFF131A24)
-val AsphaltElevated = Color(0xFF1B2432)
-val AsphaltCard = Color(0xFF212C3D)
-val AsphaltBorder = Color(0xFF2F3E54)
+// Semantic Culinary & Status Colors
+val VegGreen = Color(0xFF22C55E)
+val VegGreenBg = Color(0xFF132A1C)
+val NonVegRed = Color(0xFFEF4444)
+val NonVegRedBg = Color(0xFF2E1517)
+val BarAmber = Color(0xFFF59E0B)
+val BarAmberBg = Color(0xFF2F230E)
+val MocktailTeal = Color(0xFF2DD4BF)
+val MocktailTealBg = Color(0xFF102A28)
 
-val ChalkWhite = Color(0xFFF8F5EE)
-val MistGray = Color(0xFFB4C0D0)
-val SlateMuted = Color(0xFF7A889B)
-
-// Light palette fallback
-val DaylightSurface = Color(0xFFFAF6F0)
-val DaylightCard = Color(0xFFFFFFFF)
-val DaylightInk = Color(0xFF121923)
-val DaylightMuted = Color(0xFF536174)
+val RunningTableBg = Color(0xFF292113)
+val RunningTableBorder = Color(0xFFE5B96B)
+val SuccessGreen = Color(0xFF34D399)
+val DangerRed = Color(0xFFF87171)
+val DangerContainer = Color(0xFF3B181A)
+val WhatsAppGreen = Color(0xFF25D366)
